@@ -326,7 +326,7 @@ nav button[aria-current="page"] {color:#e5f2ff;background:#1c324c;box-shadow:ins
   <button data-tab="research">⌁ <span>策略研究</span></button>
   <button data-tab="qxlab">⇅ <span>双轨实验</span></button>
   <button data-tab="aa">✦ <span>AlgoAlpha实验</span></button>
-  <button data-tab="ict">◇ <span>ICT 日内</span></button>
+  <button data-tab="ict">◇ <span>新指标 ICT</span></button>
   <button data-tab="journal">▤ <span>交易复盘</span></button>
   <button data-tab="msgs">◉ <span>消息中心</span></button>
   <button data-tab="settings">⚙ <span>系统设置</span></button>
@@ -2187,37 +2187,53 @@ async function loadICT() {
   S.ictAt = Date.now();
   if (S.tab === "ict") render();
 }
+function ictGradeOf(x) {   // 和中转同一套规则（12-01）：A 只推这一级
+  if (x.grade) return x.grade;
+  if (x.potential || !x.aligned) return "C";
+  if (x.aaGrade === "X") return "C";
+  if (x.stk) return "B";
+  return (x.aaGrade === "A" || x.aaGrade === "B") ? "A" : "B";
+}
 function ictPage() {
-  if (!S.ict && !S.ictErr) { loadICT(); return `${headerHTML("ICT 日内")}<section class="ad-panel"><div class="ad-placeholder">正在读取 ICT 信号…</div></section>`; }
+  if (!S.ict && !S.ictErr) { loadICT(); return `${headerHTML("新指标 ICT 日内")}<section class="ad-panel"><div class="ad-placeholder">正在读取新指标信号…</div></section>`; }
   if (Date.now() - (S.ictAt || 0) > 30000 && !S.ictBusy) { S.ictBusy = true; loadICT().finally(() => { S.ictBusy = false; }); }
-  const R = S.ict || [];
+  const R = (S.ict || []).map(x => ({ ...x, g: ictGradeOf(x) }));
   const tm = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const now = Date.now(), day = R.filter(x => now - x.t < 24 * 3600e3);
-  const conf = day.filter(x => !x.potential), al = conf.filter(x => x.aligned), pushed = day.filter(x => x.pushed);
+  const nA = day.filter(x => x.g === "A").length, nB = day.filter(x => x.g === "B").length, nC = day.filter(x => x.g === "C").length;
   const pxNow = x => x.stk ? null : ((S.aaPx && S.aaPx[x.coin]) || S.coins?.[x.coin]?.price || null);
   const pc = r => r == null ? "—" : `<span style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(2)}%</span>`;
-  const aaTxt = x => x.aa > 0 ? `AlgoAlpha ${x.stk ? "日线" : "4 小时"}：多${x.aaGrade ? "（" + esc(x.aaGrade) + " 级）" : ""}` : x.aa < 0 ? `AlgoAlpha 4 小时：空${x.aaGrade ? "（" + esc(x.aaGrade) + " 级）" : ""}` : (x.stk ? "AlgoAlpha 日线：空仓（不做）" : "AlgoAlpha：没有方向");
-  const card = x => {
-    const long = x.dir > 0, n = pxNow(x), r = n && x.px ? x.dir * (n / x.px - 1) : null, isNew = now - x.t < 2 * 3600e3;
-    const link = x.stk ? `<span class="aa-muted">富途 / 币安美股合约</span>` : `<a class="aa-go" href="https://www.binance.com/zh-CN/futures/${/^(PEPE|SHIB|BONK)$/.test(x.coin) ? "1000" : ""}${esc(x.coin)}USDT" target="_blank" rel="noopener">去币安 ↗</a>`;
-    return `<article class="aa-card ${long ? "up" : "down"} ${isNew ? "new" : ""}">
-      <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">日内${long ? "做多" : "做空"}</span><span class="aa-g s">✅ 和 AlgoAlpha 同向</span>${isNew ? `<span class="aa-new">新</span>` : ""}</div><div class="aa-r">${pc(r)}</div></header>
-      <div class="aa-why">${esc(x.ev)}（${esc(x.tf)}） · ${aaTxt(x)}</div>
-      <div class="aa-row"><span>信号价 <b>${x.px != null ? px(x.px) : "—"}</b> · ${tm(x.t)}</span><span>${n ? `现价 <b>${px(n)}</b>` : x.stk ? "现价看富途" : "现价 —"}</span></div>
-      <footer><span class="aa-muted">观察期（到 12-11）：先看结果，不建议实盘；要试就小仓，止损放在信号前一个摆动高 / 低点外，目标 2 倍风险，美股收盘前平仓。</span>${link}</footer></article>`;
+  const aaTxt = x => x.aa ? `AlgoAlpha ${x.stk ? "日线" : "4 小时"}：${x.aa > 0 ? "多" : "空"}${x.aaGrade ? "（" + esc(x.aaGrade === "X" ? "冲突" : x.aaGrade + " 级") + "）" : ""}` : (x.stk ? "AlgoAlpha 日线：空仓" : "AlgoAlpha：没有方向");
+  const DEC = {
+    A: { lab: "A 级 · 可以跟", cls: "s", act: "可以跟（观察期到 12-11，小仓试）", why: "确认信号 + 和 AlgoAlpha 同向 + AlgoAlpha 这单是 A/B 级" },
+    B: { lab: "B 级 · 只看", cls: "p", act: "只看不做（同向，但 AlgoAlpha 这单是 C 级或美股没有分级）", why: "确认信号 + 和 AlgoAlpha 同向" },
+    C: { lab: "C 级 · 不做", cls: "w", act: "不做", why: "预备信号 / 和 AlgoAlpha 反向 / AlgoAlpha 没方向或冲突" }
   };
-  const cards = al.slice(0, 30).map(card).join("") || `<div class="aa-muted" style="padding:12px">最近 24 小时还没有"同向 + 确认"的信号。带 Potential 的是预备信号，只记录。</div>`;
-  const rows = R.slice(0, 150).map(x => `<tr><td>${tm(x.t)}</td><td><b>${esc(x.coin)}</b>${x.stk ? " <span class=\"aa-muted\">美股</span>" : ""}</td><td>${x.dir > 0 ? "多" : x.dir < 0 ? "空" : "—"}</td><td>${esc(x.ev)}</td><td>${x.aa > 0 ? "多" : x.aa < 0 ? "空" : "—"}</td><td>${x.potential ? "预备" : x.aligned ? "✅ 同向" : "反向 / 无方向"}</td><td>${x.pushed ? "已推" : ""}</td><td class="num">${x.px != null ? px(x.px) : "—"}</td></tr>`).join("");
-  return `${headerHTML("ICT 日内")}
+  const card = x => {
+    const d = DEC[x.g], long = x.dir > 0, n = pxNow(x), r = n && x.px ? x.dir * (n / x.px - 1) : null, isNew = now - x.t < 2 * 3600e3, late = now - x.t > 30 * 60e3;
+    const link = x.stk ? `<span class="aa-muted">富途 / 币安美股合约</span>` : `<a class="aa-go" href="https://www.binance.com/zh-CN/futures/${/^(PEPE|SHIB|BONK)$/.test(x.coin) ? "1000" : ""}${esc(x.coin)}USDT" target="_blank" rel="noopener">去币安 ↗</a>`;
+    const act = x.g === "A" ? (late ? "已过 30 分钟，别追，等下一个" : d.act) : d.act;
+    return `<article class="aa-card ${long ? "up" : "down"} ${isNew ? "new" : ""}">
+      <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">日内${long ? "做多" : "做空"}</span><span class="aa-g ${d.cls}">${d.lab}</span>${isNew ? `<span class="aa-new">新</span>` : ""}</div><div class="aa-r">${pc(r)}</div></header>
+      <div class="aa-row"><span><b>怎么做：${esc(act)}</b></span></div>
+      <div class="aa-why">${esc(x.ev)}（${esc(x.tf)}） · ${aaTxt(x)} · ${esc(d.why)}</div>
+      <div class="aa-row"><span>信号价 <b>${x.px != null ? px(x.px) : "—"}</b> · ${tm(x.t)}</span><span>${n ? `现价 <b>${px(n)}</b>` : x.stk ? "现价看富途" : "现价 —"}</span></div>
+      ${x.g === "A" ? `<footer><span class="aa-muted">止损：信号前一个摆动${long ? "低" : "高"}点外；目标 2 倍风险；美股收盘前 / 币 24 小时内平掉。</span>${link}</footer>` : ""}</article>`;
+  };
+  const rank = x => ({ A: 0, B: 1, C: 2, X: 3 }[x.aaGrade] ?? 2);   // 同一级里：AlgoAlpha 这单越好越靠前，再按时间新的在前
+  const sec = (g, title, open) => { const xs = day.filter(x => x.g === g).sort((p, q) => rank(p) - rank(q) || q.t - p.t).slice(0, 30); return `<section class="ad-panel"><details ${open ? "open" : ""}><summary><b>${title}</b>（最近 24 小时 ${xs.length} 条）</summary><div class="aa-cards">${xs.map(card).join("") || `<div class="aa-muted" style="padding:12px">暂时没有。</div>`}</div></details></section>`; };
+  const rows = R.slice(0, 150).map(x => `<tr><td>${tm(x.t)}</td><td><b>${esc(x.coin)}</b>${x.stk ? " <span class=\"aa-muted\">美股</span>" : ""}</td><td><b>${x.g}</b></td><td>${x.dir > 0 ? "多" : x.dir < 0 ? "空" : "—"}</td><td>${esc(x.ev)}</td><td>${x.aa > 0 ? "多" : x.aa < 0 ? "空" : "—"}${x.aaGrade ? " " + esc(x.aaGrade) : ""}</td><td>${x.pushed ? "已推" : ""}</td><td class="num">${x.px != null ? px(x.px) : "—"}</td></tr>`).join("");
+  return `${headerHTML("新指标 ICT 日内")}
   <section class="ad-panel">
-    <h2>ICT 日内 · toodegrees Fractal Model × AlgoAlpha</h2>
-    <p class="why">规则：Fractal Model（5 分钟配 1 小时）负责日内进场时机，AlgoAlpha 负责方向（币看 4 小时，美股看日线、只做多）。只有"方向一致 + 不是预备信号（Potential）"才推送，同一品种 2 小时最多推一次；其余全部记录。观察期到 12-11：那时统计"同向"和"反向"两组的结果，决定正式怎么用。盯 38 个：美股 16（QQQ NVDA TSLA AMD META MSFT AAPL AVGO PLTR MSTR COIN SMH AMZN GOOGL TSM SOXL）+ 币 22。</p>
+    <h2>新指标（toodegrees Fractal Model）· 日内信号，方向参考 AlgoAlpha</h2>
+    <div class="aa-row"><span>最近 24 小时：<b>A ${nA}</b> · B ${nB} · C ${nC}</span><span class="aa-muted">每 30 秒刷新</span></div>
+    <p class="why"><b>A 级 = 可以跟</b>（只推这一级）：确认信号 + 和 AlgoAlpha 同向 + AlgoAlpha 这单是 A/B 级。<b>B 级 = 只看</b>：同向但 AlgoAlpha 是 C 级，或美股（没有分级）。<b>C 级 = 不做</b>：预备信号（Potential）、反向、AlgoAlpha 没方向或冲突。同一品种 2 小时最多推一次；A 级信号过 30 分钟就别追。分级规则还没经过回测，12-11 用这段时间的真实结果复核。</p>
     ${S.ictErr ? `<div class="aa-muted">${esc(S.ictErr)}</div>` : ""}
-    <div class="aa-row"><span>最近 24 小时：信号 <b>${day.length}</b> 条 · 确认 <b>${conf.length}</b> · 同向确认 <b>${al.length}</b> · 已推送 <b>${pushed.length}</b></span><span class="aa-muted">每 30 秒刷新</span></div>
   </section>
-  <section class="ad-panel"><h3>✅ 同向确认（最近 24 小时）</h3><div class="aa-cards">${cards}</div></section>
+  ${sec("A", "🅰️ A 级 · 可以跟", true)}${sec("B", "B 级 · 只看", nA === 0)}
+  <section class="ad-panel"><div class="aa-muted">C 级（不做）不在这里显示，最近 24 小时 ${nC} 条，需要时在下面「全部记录」里查。</div></section>
   <section class="ad-panel"><details><summary>全部记录（最近 150 条）</summary>
-    <div style="overflow-x:auto"><table class="ad-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>事件</th><th>AlgoAlpha</th><th>判断</th><th>推送</th><th>信号价</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div style="overflow-x:auto"><table class="ad-table"><thead><tr><th>时间</th><th>品种</th><th>等级</th><th>方向</th><th>事件</th><th>AlgoAlpha</th><th>推送</th><th>信号价</th></tr></thead><tbody>${rows}</tbody></table></div>
   </details></section>`;
 }
 function aaPage() {
