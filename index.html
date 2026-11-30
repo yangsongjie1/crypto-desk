@@ -689,6 +689,19 @@ function compute(base, tf) {
   if (k.ts[k.ts.length - 1] + 2 * TF_MS[tf] < Date.now() - TF_MS[tf]) { slot.err = "数据不完整（缺少最新 K 线），暂不给出指令"; slot.k = null; slot.res = null; return; }
   slot.k = k; slot.res = analyze(k, FEE, SLIP); slot.err = null;
 }
+// 2026-12-01 唐奇安动态币池：推送程序每天按 30 天成交额算出前 20 个币，存在 state.json；新开多只在这 20 个里做
+let POOL = null;
+const inPool = b => !POOL || POOL.coins.includes(b);
+async function loadPool() {
+  try {
+    const st = await getJSON("state.json?t=" + Date.now(), 10000), p = st && st.trendPool;
+    if (p && Array.isArray(p.coins) && p.coins.length >= 10) {
+      POOL = p;
+      for (const b of [...p.coins, ...(p.held || [])]) if (!SYMBOLS.includes(b)) { SYMBOLS.push(b); S.coins[b] = S.coins[b] || { price: null, change: null, tf: {} }; }
+      S.progress.total = SYMBOLS.length + SHORT_SET.length;
+    }
+  } catch (e) {}
+}
 async function loadAllHistory() {
   const jobs = [];
   for (const b of SHORT_SET) for (const tf of TFS) jobs.push([b, tf]);
@@ -1392,11 +1405,11 @@ function todoBox(asParts) {
         const key = `${b}|trend|${t.open.t0}`, mine = S.follow[key] === 1;
         if (t.exiting) { if (S.follow[key] !== 2) exit.push({ sys: "trend", b, key, mine, price: p, p0: t.open.p0, side: 1, why: trendWhy(t.exiting.why) }); }
         else if (mine) hold.push({ sys: "trend", b, t, key, price: p, p0: t.open.p0, side: 1 });
-        else if (t.open.days <= 2) go.push({ sys: "trend", b, t, key, price: p, fresh: t.action === "开多", score: 0 });
+        else if (t.open.days <= 2 && inPool(b)) go.push({ sys: "trend", b, t, key, price: p, fresh: t.action === "开多", score: 0 });
       }
       const last = t.trades.at(-1);
       if (last && NOW - last.t1 < 2 * 86400000) { const key = `${b}|trend|${last.t0}`; if (S.follow[key] === 1) exit.push({ sys: "trend", b, key, mine: true, price: p, p0: last.p0, side: 1, done: last, why: trendWhy(last.why) }); }
-      if (!t.open && t.side > 0 && p < t.up && t.up / p - 1 < 0.03) twatch.push({ b, t, p });
+      if (!t.open && t.side > 0 && p < t.up && t.up / p - 1 < 0.03 && inPool(b)) twatch.push({ b, t, p });
     }
     const q = qxFor(b);
     if (q) {
@@ -1405,7 +1418,7 @@ function todoBox(asParts) {
         const key = `${b}|qx|${q.open.t0}`, mine = S.follow[key] === 1;
         if (q.exiting) { if (S.follow[key] !== 2) exit.push({ sys: "qx", b, key, mine, price: p, p0: q.open.p0, side: 1, why: "4 小时双轨死叉" }); }
         else if (mine) hold.push({ sys: "qx", b, q, key, price: p, p0: q.open.p0, side: 1 });
-        else if (q.open.bars <= 6) go.push({ sys: "qx", b, q, t, key, price: p, fresh: q.action === "开多", score: 0 });
+        // 2026-12-01 起双轨做多只观察：新信号不进「可以开仓」（全量体检 2025、2026 年每笔略亏）
       }
       const last = q.trades.at(-1);
       if (last && NOW - last.t1 < 86400000) { const key = `${b}|qx|${last.t0}`; if (S.follow[key] === 1) exit.push({ sys: "qx", b, key, mine: true, price: p, p0: last.p0, side: 1, done: last, why: "4 小时双轨死叉" }); }
@@ -1475,13 +1488,14 @@ function trendLine(b) {
 }
 function trendBox(b) {
   const t = trendFor(b); if (!t) return "";
+  const poolNote = POOL && !inPool(b) ? `<p class="why">⚠ ${esc(b)} 不在今天成交额前 ${POOL.coins.length} 名单里（${esc(POOL.day)}）：日线趋势的新开多不做；已经拿着的照常按平仓线走。</p>` : "";
   const p = priceOf(b) ?? t.price, mine = statsOf(t.trades), { h } = health("trend");
   const lv = t.open ? `<div class="lv"><span>进场</span><b>${px(t.open.p0)}</b><i>${md(t.open.t0)}</i>
       <span>初始止损</span><b class="sl">${px(t.open.stop)}</b><i>开仓时价格 − 2 倍日波动</i>
       ${t.open.exitLv ? `<span>平仓线</span><b class="sl">${px(t.open.exitLv)}</b><i>日线收盘跌破就平；距现价 ${pctTo(t.open.exitLv, p)}</i>` : ""}</div>`
     : `<div class="lv"><span>突破价</span><b class="tp">${px(t.up)}</b><i>日线收盘站上就开多；距现价 ${pctTo(t.up, p)}</i>
       <span>200 日均线</span><b>${px(t.e200)}</b><i>${p > t.e200 ? "在上方，可以做多" : "在下方，不做多"}</i></div>`;
-  return `<div class="box"><div class="srow"><h3>日线趋势做多</h3><span class="stw ${h.level}"><i class="dot ${h.level}"></i>${h.word}</span></div>
+  return `<div class="box"><div class="srow"><h3>日线趋势做多</h3><span class="stw ${h.level}"><i class="dot ${h.level}"></i>${h.word}</span></div>${poolNote}
     <p>${trendLine(b).replace(/<p class="tline">|<\/p>/g, "")}</p>${lv}
     <p class="why">规则：日线收盘突破前 20 日最高价、并且在 200 日均线上方就开多；收盘跌破前 10 日最低价（或开仓时的 2 倍波动止损）就平。不猜顶，让利润跑，所以胜率只有 4 成左右，靠少数大涨赚钱。${mine ? `${b} 近几年按这条规则做多 ${mine.n} 次，胜率 ${mine.win}%，平均每次 ${sgn(mine.avg)}。` : ""}</p></div>`;
 }
@@ -1499,7 +1513,7 @@ function qxLine(b) {
 function qxBox(b) {
   const q = qxFor(b); if (!q) return "";
   const p = priceOf(b) ?? q.price, mine = statsOf(q.trades), { h } = health("qx");
-  return `<div class="box"><div class="srow"><h3>4 小时双轨做多</h3><span class="stw ${h.level}"><i class="dot ${h.level}"></i>${h.word}</span></div>
+  return `<div class="box"><div class="srow"><h3>4 小时双轨做多</h3><span class="stw ${h.level}"><i class="dot ${h.level}"></i>${h.word}</span></div><p class="why">⚠ 12-01 起只观察：923 个合约全量体检，2025、2026 年每笔都略亏。新信号不推送、不进「可以开仓」；之前开的单照常按死叉平。</p>
     <p>${qxLine(b).replace(/<p class="tline">|<\/p>/g, "")}</p>
     <div class="lv"><span>红线 EMA5</span><b>${px(q.l1)}</b><i>${q.l1 > q.l2 ? "在黄线上方" : "在黄线下方"}</i>
       <span>黄线 EMA34</span><b>${px(q.l2)}</b><i>距现价 ${pctTo(q.l2, p)}</i>
@@ -1535,8 +1549,8 @@ function marketState() {
   const shortsAll = sw.filter(v => v.side < 0 && (v.action === "开空" || v.sinceBars < 12) && gradeOf(v).key === "A"), chase = shortsAll.filter(isChase).length, shortsNow = shortsAll.length - chase;
   const hot = sw.filter(v => v.dir < 0 && v.phase === "hot").length;
   const trendOpen = SYMBOLS.filter(b => { const t = trendFor(b); return t && t.open; }).length;
-  const trendNew = SYMBOLS.filter(b => { const t = trendFor(b); return t && t.open && t.open.days <= 2; }).length;
-  const qxNew = SHORT_SET.filter(b => { const q = qxFor(b); return q && q.open && !q.exiting && q.open.bars <= 6; }).length;
+  const trendNew = SYMBOLS.filter(b => { const t = trendFor(b); return t && t.open && t.open.days <= 2 && inPool(b); }).length;
+  const qxNew = 0;   // 2026-12-01 起双轨做多只观察，不算进"新做多信号"
   const btcW = btc < 0 ? "BTC 日线向下" : btc > 0 ? "BTC 日线向上" : "BTC 日线方向不明";
   let kind, head, todo;
   if (btc < 0 || down >= Math.ceil(n * 0.6)) {
@@ -1545,7 +1559,7 @@ function marketState() {
       trendOpen ? `手上的趋势多单（${trendOpen} 个币在持多）按平仓线走，跌破就平，不要扛。` : `趋势做多基本没有信号，正常。`];
   } else if (btc > 0 && up >= Math.ceil(n * 0.6)) {
     kind = "bull"; head = `上涨市：${btcW}，13 个主流币里 ${up} 个日线向上`;
-    todo = [`以做多为主（日线趋势、4 小时双轨各用一半资金）。${trendNew || qxNew ? `现在有日线趋势 <b>${trendNew} 个</b>、4 小时双轨 <b>${qxNew} 个</b>新的做多信号。` : "等日线收盘突破 20 日新高、或 4 小时双轨金叉 + 红柱再买，别追盘中。"}`,
+    todo = [`以做多为主（日线趋势；4 小时双轨 12-01 起只观察）。${trendNew ? `现在有日线趋势 <b>${trendNew} 个</b>新的做多信号。` : "等日线收盘突破 20 日新高再买，别追盘中。"}`,
       `做空系统只在日线向下的币上做，现在机会少是正常的。`];
   } else {
     kind = "mixed"; head = `方向不明：${btcW}，${down} 个向下、${up} 个向上`;
@@ -1582,7 +1596,7 @@ function overviewPage() {
     ${adSection('04 · 全部币种','点开看走势图、关键价位和每个币的历史表现')}<div class="ad-coins">${done?coinCards():''}</div>${watchSection()}
     ${adSection('05 · 已验证的结论','规则都是跑之前定好的；详情在「策略研究」')}<div class="ad-framework"><div><b>已上线</b><p>做空只做 A 级、空头合计 ≤40%、状态灯只提示（11-11 组合回测）；4 小时双轨做多（13 个币，金叉 + 红柱买、死叉卖），与日线趋势各用一半资金（11-11）；趋势做多按波动率定仓（11-07）；做空信号等级 A/B/C；资金费率为负时 A 级降为 B 级；资金费率套利提醒（BTC、ETH 年化 ≥10%）。</p></div><div><b>测过、不采用</b><p>1 小时做空、提前进场 / 提前买、币圈动量轮动、持仓量与多空比、恐惧与贪婪指数、Supertrend、MVRV 过滤、唐奇安加仓 / ATR 移动止损 / 双速度、按市场宽度门控多头、按状态灯减仓。</p></div><div><b>组合回测（13 个币，三段）</b><p>只做 A 级 + 空头封顶后：2018-06～2020 年化 58% / 回撤 −18%，2021～2023 48% / −28%，2024～今 44% / −15%；原规则 55 / −18、27 / −49、30 / −21。只做空（A+B）三段里两段亏，只做 A 级三段都正。</p></div></div>
     <div class="ad-buttons"><button class="primary" data-tab="research">打开策略研究 →</button></div>
-    <p class="ad-footer">说明：三套系统——4 小时做空（13 个主流币，日线向下时等 4 小时反弹过热再回落开空）、日线趋势做多（38 个币，突破 20 日新高开多）和 4 小时双轨做多（13 个主流币，双轨金叉且热力图有红柱开多、死叉平多）；两套做多各用一半资金。历史数字已扣手续费、滑点和资金费，本页面不接收真实账户委托。回测指标和历史评分并不能证明未来盈利。做空研究用的是现货 K 线近似合约。</p>`;
+    <p class="ad-footer">说明：三套系统——4 小时做空（13 个主流币，日线向下时等 4 小时反弹过热再回落开空）、日线趋势做多（12-01 起每天按 30 天成交额取前 20 个币，突破 20 日新高开多）和 4 小时双轨做多（12-01 起只观察）。历史数字已扣手续费、滑点和资金费，本页面不接收真实账户委托。回测指标和历史评分并不能证明未来盈利。做空研究用的是现货 K 线近似合约。</p>`;
 }
 function researchPage(){
   const cards=[
@@ -2449,6 +2463,7 @@ async function boot() {
   loadAlerts(); setInterval(loadAlerts, 120000);
   loadRuns(); setInterval(loadRuns, 600000);
   loadFunding(); setInterval(loadFunding, 30 * 60000);
+  await loadPool(); await refreshTicker();
   await loadAllHistory();
   lastCandles = Date.now();
   render();

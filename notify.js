@@ -166,6 +166,7 @@ const PAGE = "https://yangsongjie1.github.io/crypto-desk/";
 // 4 小时做空：13 个主流币；日线趋势做多：38 个币（筛选规则见网页「设置 → 常见问题」）
 const SHORT_SET = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "LTC", "DOT", "TRX", "BCH"], QUOTE = "USDT";
 const SYMBOLS = [...SHORT_SET, "ZEC", "NEAR", "SUI", "PEPE", "WLD", "UNI", "QNT", "AAVE", "FET", "LIT", "INJ", "ARB", "FIL", "HBAR", "TIA", "XLM", "SAND", "APT", "GTC", "RLC", "ICP", "OP", "DASH", "OGN", "SEI"];
+const SYM38 = [...SYMBOLS];   // 原来固定的 38 个币（SYMBOLS 之后会加上唐奇安动态币池里的币）
 const HISTORY = { "1d": 1000, "4h": 2000 };
 const STEP = { "1d": 86400000, "4h": 14400000, "1h": 3600000, "30m": 1800000 };
 const fmt = p => p >= 1000 ? p.toFixed(2) : p >= 10 ? p.toFixed(3) : p >= 1 ? p.toFixed(4) : p.toFixed(5);
@@ -389,6 +390,9 @@ function sizeVol(vol, capPct = 40, factor = 1) {
 }
 // 两套做多各用一半资金（2026-11-11 回测：日线趋势 + 4 小时双轨各一半，13 个币老数据夏普 1.60，好于单独任何一套；回撤更小）
 const LONG_SPLIT = 0.5;
+// 2026-12-01 起 4 小时双轨做多降为"只观察"：923 个合约全量体检，2025、2026 年每笔都略亏（BTC 200 日线过滤也救不回来）。
+// 这之后的新开多不推送；之前开的仓平多时照常推送。
+const QX_OBS_FROM = Date.parse("2026-12-01T00:00:00Z");
 const mmFmt = v => v > 0 && v < 0.1 ? v.toFixed(2) : v.toFixed(1);   // 热力红柱显示（很小的红柱别显示成 0.0）
 // 4 小时双轨 + 热力做多（2026-11-11 回测，13 个币，2018-06 起，已扣手续费和滑点）：
 //   双轨 = 红 EMA5 / 黄 EMA34，差值超过 0.1×ATR14 才算金叉 / 死叉，同方向上一次交叉要隔 20 根以上才算（同使用者的 QX_STYLE_MAP_V4_2）
@@ -518,9 +522,34 @@ async function push(title, body, important, link) {
   const url = `https://api.day.app/${KEY}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=${encodeURIComponent("决策台")}&url=${encodeURIComponent(link || PAGE)}${important ? "&level=timeSensitive" : ""}`;
   try { const r = await fetch(url); console.log("  推送", r.status, title); } catch (e) { console.log("  推送失败", title, e.message); }
 }
+// 2026-12-01 唐奇安改用动态币池：每天按过去 30 天成交额取前 20 个合约（全量合约体检：923 个合约含已下架，
+// 无偏币池里"前 20"后段年化最好；原 38 个币是事后挑的）。新开多只在这 20 个里做；已持有的币掉出名单也继续管到平仓。
+// 名单用 Gate 合约成交额排（币安合约接口从 GitHub 访问不了），每天算一次存进 state.json，网页也读这份名单。
+const POOL_N = 20, POOL_EXCL = /^(USDC|FDUSD|TUSD|DAI|USDE|BUSD|USD1|EUR|XAUT|PAXG|BTCDOM|DEFI)/;
+async function trendPool(state) {
+  const day = new Date().toISOString().slice(0, 10), old = state.trendPool;
+  if (old && old.day === day && Array.isArray(old.coins) && old.coins.length >= 10) return old;
+  try {
+    const tk = await getJSON("https://api.gateio.ws/api/v4/futures/usdt/tickers");
+    const cand = tk.filter(x => /_USDT$/.test(x.contract) && !POOL_EXCL.test(x.contract)).map(x => ({ b: x.contract.replace(/_USDT$/, ""), q: +x.volume_24h_quote || 0 }))
+      .sort((a, b) => b.q - a.q).slice(0, 45);
+    const out = [];
+    for (const c of cand) {
+      try { const k = await getJSON(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${c.b}_USDT&interval=1d&limit=31`);
+        const done = k.slice(0, -1).slice(-30); if (done.length >= 20) out.push({ b: c.b, q: done.reduce((a, x) => a + (+x.sum || 0), 0) }); } catch (e) {}
+    }
+    out.sort((a, b) => b.q - a.q);
+    const coins = out.slice(0, POOL_N).map(x => x.b);
+    if (coins.length >= 10) return { day, coins, vol: Object.fromEntries(out.slice(0, POOL_N).map(x => [x.b, Math.round(x.q / 1e6)])), held: (old && old.held) || [] };
+  } catch (e) { console.log("动态币池计算失败：", e.message); }
+  return old || null;
+}
 (async () => {
   let state = {};
   try { state = JSON.parse(fs.readFileSync("state.json", "utf8")); } catch (e) {}
+  const POOL = await trendPool(state);
+  if (POOL) { state.trendPool = POOL; for (const b of [...POOL.coins, ...(POOL.held || [])]) if (!SYMBOLS.includes(b)) SYMBOLS.push(b); }
+  const inPool = b => !POOL || POOL.coins.includes(b);   // 名单没拿到时退回原来的 38 个币
   const first = !state.swing;
   state.swing = state.swing || {};
   const sent = new Set(state.sent || []), events = [], summary = [], used = new Set();
@@ -707,12 +736,14 @@ async function push(title, body, important, link) {
       if (first || qxInit) return;
       const lateH = (NOW3 - e.t) / 3600000, late = lateH >= 1.5 ? `（延迟 ${Math.round(lateH)} 小时）` : "", p = px;
       if (e.act === "开多") {
+        if (e.t >= QX_OBS_FROM) return;   // 只观察，不推
         if (q.ev.slice(idx + 1).some(x => x.act === "平多")) return;
         const moved = p / e.price - 1;
         events.push({ coin: b, kind: "qopen", price: p, sigPrice: e.price, sig: e.t, important: true, title: `${b} 开多 · 4小时双轨${late}`,
           body: `${entryLine(p, `4小时收盘 ${fmt(e.price)} 双轨金叉，热力红柱 ${mmFmt(e.mm)}`, late ? `，${moved >= 0 ? "已涨" : "已跌"} ${Math.abs(moved * 100).toFixed(1)}%，1 天内仍可跟进` : "")}\n止损：不设固定价；4小时双轨死叉就卖（红线跌破黄线超过 0.1 倍波动，每次死叉都卖，不看冷却）。黄线现在 ${fmt(q.l2)}（${pctS(q.l2 / p - 1)}），收盘跌到黄线附近要留意\n止盈参考：不设目标价，等死叉才卖，让利润跑\n${sizeLine("qx", p, q.l2, "现货或 1 倍", R[b].t ? R[b].t.vol20 : null)}\n历史（13 个币，2018-06 起）：胜率约 3 成，平均每笔 +2.5%，亏的单死叉很快就卖，靠少数大波段赚钱；只做多，死叉不要反手做空` });
       } else {
         const opened = [...q.ev.slice(0, idx)].reverse().find(x => x.act === "开多");
+        if (!opened || opened.t >= QX_OBS_FROM) return;   // 只观察期间开的，不推平仓
         if (opened && !sentBefore.has(`${b}|qx|${opened.t}|开多`) && NOW3 - opened.t < 86400000) return;
         const gain = opened ? e.price / opened.price - 1 - 2 * 0.001 : null;
         events.push({ coin: b, kind: "qclose", price: p, sigPrice: e.price, sig: e.t, important: true, title: `${b} 平多 · 4小时双轨${late}`,
@@ -751,12 +782,14 @@ async function push(title, body, important, link) {
       if (first || qeInit) return;
       const lateH = (NOW5 - e.t) / 3600000, late = lateH >= 1.5 ? `（延迟 ${Math.round(lateH)} 小时）` : "", p = px;
       if (e.act === "开多") {
+        if (e.t >= QX_OBS_FROM) return;   // 只观察，不推
         if (qe.ev.slice(idx + 1).some(x => x.act === "平多")) return;
         const moved = p / e.price - 1;
         events.push({ coin: b, kind: "qopen", price: p, sigPrice: e.price, sig: e.t, important: true, title: `${b} 开多 · 双轨实验线（新币）${late}`,
           body: `${entryLine(p, `4小时收盘 ${fmt(e.price)} 双轨金叉，热力红柱 ${mmFmt(e.mm)}`, late ? `，${moved >= 0 ? "已涨" : "已跌"} ${Math.abs(moved * 100).toFixed(1)}%，1 天内仍可跟进` : "")}\n离场：4小时双轨死叉就卖，不设固定止损价。黄线现在 ${fmt(qe.l2)}（${pctS(qe.l2 / p - 1)}）\n${sizeLine("qx", p, qe.l2, "现货或 1 倍", R[b].t ? R[b].t.vol20 : null)}\n跟进窗口：信号后 2 天内、价格没跌回信号价 ${fmt(e.price)} 下方都可以跟（历史上晚进、甚至涨了一段再进都不差）；跌回信号价下方就等下一次。\n这是扩展的新币（不在主流 13 个里）。回测新 25 个币：近 1000 天平均每笔 +0.9%、赚亏比 1.24，更早 +2.4%、1.60；胜率约 1/4，靠少数大波段赚钱。比主流币弱，仓位可以再小一点。` });
       } else {
         const opened = [...qe.ev.slice(0, idx)].reverse().find(x => x.act === "开多");
+        if (!opened || opened.t >= QX_OBS_FROM) return;
         if (opened && !sentBefore.has(`${b}|qxe|${opened.t}|开多`) && NOW5 - opened.t < 86400000) return;
         const gain = opened ? e.price / opened.price - 1 - 2 * 0.001 : null;
         events.push({ coin: b, kind: "qclose", price: p, sigPrice: e.price, sig: e.t, important: true, title: `${b} 平多 · 双轨实验线（新币）${late}`,
@@ -772,6 +805,7 @@ async function push(title, body, important, link) {
       const lateH = (NOW2 - e.t) / 3600000, late = lateH >= 6 ? `（延迟 ${Math.round(lateH)} 小时）` : "";
       if (e.act === "开多") {
         if (t.ev.slice(idx + 1).some(x => x.act === "平多")) return;
+        if (!inPool(b)) return;   // 不在当天成交额前 20：新开多不做（12-01 起）
         const p = px, stop = t.open && t.open.exitLv ? t.open.exitLv : (t.open ? t.open.stop : e.price - 2 * t.atr);
         const atrStop = t.open ? t.open.stop : e.price - 2 * t.atr;   // 开仓时定下的 2 倍 ATR 止损（仓位计算仍用原来的 stop，规则不变）
         events.push({ coin: b, kind: "topen", price: p, sigPrice: e.price, stop, sig: e.t, important: true, title: `${b} 开多 · 日线趋势${late}`,
@@ -921,7 +955,7 @@ async function push(title, body, important, link) {
         body: `离场原因：${due ? "买入满 24 小时，按规则卖出（不管赚亏）" : `跌破灾难止损 ${fmt(d.entry * (1 - DIP_STOP))}，交易所的止损单应该已经成交`}\n买入参考价 ${fmt(d.entry)}，现价 ${fmt(p)}，这笔约 ${pctS(gain)}（已扣手续费）` + closeCard(b, 1), link: BINANCE(b) });
     }
     const cands = [];
-    for (const b of SYMBOLS) {
+    for (const b of SYM38) {   // 急跌抄底只在回测过的 38 个币上做（动态币池新加的币不跑）
       const x = R[b]; if (!x || !x.up) continue;   // 只看前一日日线向上的币
       try {
         const [r30, s30] = await klines(b, "30m", 1500); used.add(s30);
@@ -1016,11 +1050,14 @@ async function push(title, body, important, link) {
     `开仓 / 平仓推送现在多了一张"下单卡"：币安合约的数量、名义金额、保证金、限价、保险止损都算好了；点推送直接打开币安这个币的合约页。\n保险止损放在系统止损外面 2%，只防睡着时暴涨暴跌；系统止损仍按 4 小时 / 日线收盘判断，看平仓推送。\n${CAPITAL_SET ? `按本金 ${CAPITAL} U 计算。` : "现在按默认本金 1000 U 计算，在 GitHub 设 CAPITAL 变量就能改成你的实际本金。"}`, false);
   if (!first && state.v10 && !state.v11) await push("新增：主流币大波动提醒",
     `BTC、ETH、SOL 1 小时涨跌超过平时的 5 倍时推一条（每个币每月约 2～3 次），告诉你属于哪种情况、历史上之后一般怎么走、模型有没有持仓。\n回测：大波动之后基本五五开，所以只是提醒你看一眼，不是开仓信号；只有"上涨趋势里的急跌"多数会反弹（56%～64%），这时别恐慌卖。`, false);
+  if (!first && state.v14 && !state.v15) await push("调整：双轨做多只观察 · 唐奇安改用成交额前 20",
+    `用 923 个币安合约（含已下架）重新体检：\n· 4 小时双轨做多 2025、2026 年每笔都略亏，加 BTC 过滤也救不回来 → 12-01 起新信号只观察，不推送；之前开的单平仓照常提醒。\n· 日线唐奇安原来的 38 个币是事后挑的，成绩偏高 → 改为每天按 30 天成交额取前 20 个币，新开多只在这 20 个里做，已持有的照常管到平仓。\n· 反弹做空、急跌抄底、AlgoAlpha 不变。`, true);
   if (!first && state.v9 && !state.v10) await push("双轨实验线：可切周期 + 扩到 38 个币",
     `网页「双轨实验」页可以切 1 / 2 / 3 / 4 小时和"主流 13 个 / 全部 38 个"。回测：1、2 小时三条线都不赚（只看不做）；3 小时能赚但比 4 小时弱；4 小时最好。\n新 25 个币在 4 小时上只有双轨做多两段都赚，所以只加这一条推送，标"双轨实验线（新币）"；两种做空在新币上不稳，不推。推送仍然只看 4 小时。`, false);
   if (!first && state.v8 && !state.v9) await push("新增：双轨实验线",
     `网页多了一个「双轨实验」页：同样 13 个币，"什么时候进"改用红线 EMA5 / 黄线 EMA34——日线向下时，反弹碰到黄线再跌回红线下方就开空；止盈止损和现行一样（RSI 35 / EMA200）。只做 A 级。\n回测：胜率 66%、平均每次 +0.6%、持仓 2～3 天（现行反弹做空：61%、+2.2%、4 天）。胜率高、单笔小、好拿一些。\n两条线并排记账，推送会标「双轨开空 / 双轨平空」。实验线不进首页持仓统计。`, false);
-  state.v3 = 1; state.v4 = 1; state.v5 = 1; state.v6 = 1; state.v7 = 1; state.v8 = 1; state.v9 = 1; state.v10 = 1; state.v11 = 1; state.v12 = 1; state.v13 = 1; state.v14 = 1; state.trendCoins = SYMBOLS;
+  state.v3 = 1; state.v4 = 1; state.v5 = 1; state.v6 = 1; state.v7 = 1; state.v8 = 1; state.v9 = 1; state.v10 = 1; state.v11 = 1; state.v12 = 1; state.v13 = 1; state.v14 = 1; state.v15 = 1; state.trendCoins = SYMBOLS;
+  if (state.trendPool) state.trendPool.held = SYMBOLS.filter(b => R[b] && R[b].t && R[b].t.open && !R[b].t.exiting);
   // 下单卡：只给"可以开 / 该平"的事件加（B/C 级观察、只提醒类不加）
   for (const e of events) {
     try {
