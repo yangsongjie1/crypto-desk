@@ -122,7 +122,7 @@
   },
   "AVAX": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "LINK": {
    "dir": -1,
@@ -134,7 +134,7 @@
   },
   "DOT": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "TRX": {
    "dir": -1,
