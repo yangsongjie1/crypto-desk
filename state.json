@@ -83,7 +83,8 @@
   "AVAX|qxs|1795953600000|平空",
   "DOT|qxs|1795953600000|平空",
   "BTC|qxs|1796025600000|开空",
-  "EVAA|trend|1795996800000|开多"
+  "EVAA|trend|1795996800000|开多",
+  "NEAR|qxe|1796083200000|开多"
  ],
  "swing": {
   "BTC": {
@@ -195,11 +196,11 @@
   "NVDA",
   "QQQ",
   "SKHYNIX",
-  "HYPE",
   "MU",
+  "HYPE",
+  "EVAA",
   "SPCX",
-  "INTC",
-  "EVAA"
+  "INTC"
  ],
  "carry": {
   "BTC": false,
@@ -282,7 +283,7 @@
   1796077896026,
   1796081529898
  ],
- "digestDay": "2026-11-30",
+ "digestDay": "2026-12-01",
  "v8": 1,
  "qsInit": 1,
  "v9": 1,
@@ -336,7 +337,7 @@
  },
  "v14": 1,
  "trendPool": {
-  "day": "2026-11-30",
+  "day": "2026-12-01",
   "coins": [
    "BTC",
    "ETH",
@@ -352,34 +353,34 @@
    "QQQ",
    "XRP",
    "SKHYNIX",
-   "HYPE",
    "MU",
+   "HYPE",
+   "EVAA",
    "SPCX",
-   "INTC",
    "LTC",
-   "EVAA"
+   "INTC"
   ],
   "vol": {
-   "BTC": 168415,
-   "ETH": 140719,
-   "SOXL": 13336,
-   "SOL": 9278,
-   "XAU": 8157,
-   "XAG": 6055,
-   "ZEC": 5032,
-   "SNDK": 4669,
-   "DOGE": 3743,
-   "SOXS": 3115,
-   "NVDA": 2874,
-   "QQQ": 1811,
-   "XRP": 1684,
-   "SKHYNIX": 1500,
+   "BTC": 171071,
+   "ETH": 142692,
+   "SOXL": 13725,
+   "SOL": 9190,
+   "XAU": 8247,
+   "XAG": 6164,
+   "ZEC": 5038,
+   "SNDK": 4852,
+   "DOGE": 3843,
+   "SOXS": 3200,
+   "NVDA": 2941,
+   "QQQ": 1910,
+   "XRP": 1672,
+   "SKHYNIX": 1648,
+   "MU": 1295,
    "HYPE": 1267,
-   "MU": 1262,
-   "SPCX": 1063,
-   "INTC": 955,
-   "LTC": 942,
-   "EVAA": 842
+   "EVAA": 1218,
+   "SPCX": 1092,
+   "LTC": 958,
+   "INTC": 956
   },
   "held": [
    "EVAA"
