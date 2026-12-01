@@ -389,7 +389,7 @@ function sizeVol(vol, capPct = 40, factor = 1) {
   return { pct: Math.min(VOL_TARGET / (vol * 100) * 100, capPct) * factor, vol };
 }
 // 两套做多各用一半资金（2026-11-11 回测：日线趋势 + 4 小时双轨各一半，13 个币老数据夏普 1.60，好于单独任何一套；回撤更小）
-const LONG_SPLIT = 0.5;
+const LONG_SPLIT = 1;   // 12-01 起双轨做多只观察，日线趋势用全部做多资金
 // 2026-12-01 起 4 小时双轨做多降为"只观察"：923 个合约全量体检，2025、2026 年每笔都略亏（BTC 200 日线过滤也救不回来）。
 // 这之后的新开多不推送；之前开的仓平多时照常推送。
 const QX_OBS_FROM = Date.parse("2026-12-01T00:00:00Z");
@@ -525,14 +525,17 @@ async function push(title, body, important, link) {
 // 2026-12-01 唐奇安改用动态币池：每天按过去 30 天成交额取前 20 个合约（全量合约体检：923 个合约含已下架，
 // 无偏币池里"前 20"后段年化最好；原 38 个币是事后挑的）。新开多只在这 20 个里做；已持有的币掉出名单也继续管到平仓。
 // 名单用 Gate 合约成交额排（币安合约接口从 GitHub 访问不了），每天算一次存进 state.json，网页也读这份名单。
-const POOL_N = 20, POOL_EXCL = /^(USDC|FDUSD|TUSD|DAI|USDE|BUSD|USD1|EUR|XAUT|PAXG|BTCDOM|DEFI)/;
+const POOL_N = 20, POOL_EXCL = /^(USDC|FDUSD|TUSD|DAI|USDE|BUSD|USD1|EUR|XAUT|PAXG|XAU|XAG|BTCDOM|DEFI|SPCX)$/, POOL_V = 2;
+// 12-01 修正：Gate 合约里有美股 / ETF / 黄金白银（NVDA、SOXL、QQQ、XAU…），第一版把它们算进了前 20。
+// 现在只要 Gate 有同名现货的币（美股、ETF、贵金属合约没有现货），再排除稳定币和代币化黄金。
 async function trendPool(state) {
   const day = new Date().toISOString().slice(0, 10), old = state.trendPool;
-  if (old && old.day === day && Array.isArray(old.coins) && old.coins.length >= 10) return old;
+  if (old && old.day === day && old.v === POOL_V && Array.isArray(old.coins) && old.coins.length >= 10) return old;
   try {
-    const tk = await getJSON("https://api.gateio.ws/api/v4/futures/usdt/tickers");
-    const cand = tk.filter(x => /_USDT$/.test(x.contract) && !POOL_EXCL.test(x.contract)).map(x => ({ b: x.contract.replace(/_USDT$/, ""), q: +x.volume_24h_quote || 0 }))
-      .sort((a, b) => b.q - a.q).slice(0, 45);
+    const tk = await getJSON("https://api.gateio.ws/api/v4/futures/usdt/tickers"), sp = await getJSON("https://api.gateio.ws/api/v4/spot/tickers");
+    const spot = new Set(sp.filter(x => /_USDT$/.test(x.currency_pair)).map(x => x.currency_pair.replace(/_USDT$/, "")));
+    const cand = tk.filter(x => /_USDT$/.test(x.contract)).map(x => ({ b: x.contract.replace(/_USDT$/, ""), q: +x.volume_24h_quote || 0 }))
+      .filter(x => spot.has(x.b) && !POOL_EXCL.test(x.b)).sort((a, b) => b.q - a.q).slice(0, 40);
     const out = [];
     for (const c of cand) {
       try { const k = await getJSON(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${c.b}_USDT&interval=1d&limit=31`);
@@ -540,7 +543,7 @@ async function trendPool(state) {
     }
     out.sort((a, b) => b.q - a.q);
     const coins = out.slice(0, POOL_N).map(x => x.b);
-    if (coins.length >= 10) return { day, coins, vol: Object.fromEntries(out.slice(0, POOL_N).map(x => [x.b, Math.round(x.q / 1e6)])), held: (old && old.held) || [] };
+    if (coins.length >= 10) return { day, v: POOL_V, coins, vol: Object.fromEntries(out.slice(0, POOL_N).map(x => [x.b, Math.round(x.q / 1e6)])), held: (old && old.held) || [] };
   } catch (e) { console.log("动态币池计算失败：", e.message); }
   return old || null;
 }
@@ -626,7 +629,7 @@ async function trendPool(state) {
       // 2026-11-11：日线趋势、4 小时双轨两套做多各用一半资金
       const v = sizeVol(vol, 40, h.factor * LONG_SPLIT);
       if (v) { const loss = ok ? v.pct * (1 - stop / entry) : 0;
-        return `仓位：本金的 ${v.pct.toFixed(0)}%（按波动率：0.5% ÷ 20日波动 ${(vol * 100).toFixed(1)}%，再 × 一半资金），${sys === "qx" ? (ok ? `跌到黄线约亏本金 ${loss.toFixed(1)}%` : "现价已在黄线下方，死叉随时可能出现") : `打到止损约亏本金 ${loss.toFixed(1)}%`}，${lev}；日线趋势、4小时双轨两套做多各用一半资金${h.factor < 1 ? `；策略${h.word}` : ""}`; }
+        return `仓位：本金的 ${v.pct.toFixed(0)}%（按波动率：0.5% ÷ 20日波动 ${(vol * 100).toFixed(1)}%），${sys === "qx" ? (ok ? `跌到黄线约亏本金 ${loss.toFixed(1)}%` : "现价已在黄线下方，死叉随时可能出现") : `打到止损约亏本金 ${loss.toFixed(1)}%`}，${lev}；日线趋势、4小时双轨两套做多各用一半资金${h.factor < 1 ? `；策略${h.word}` : ""}`; }
     }
     const z = sizePct(entry, stop, 1, 40, h.factor);
     return `仓位：本金的 ${z.pct.toFixed(0)}%（每笔最多亏 1%），${lev}${h.factor < 1 ? `；策略${h.word}` : ""}`;
@@ -806,6 +809,8 @@ async function trendPool(state) {
       if (e.act === "开多") {
         if (t.ev.slice(idx + 1).some(x => x.act === "平多")) return;
         if (!inPool(b)) return;   // 不在当天成交额前 20：新开多不做（12-01 起）
+        // 已经涨过 1 倍止损距离（1R）就不追（12-01，执行保护，没有单独回测）
+        if (t.open && t.open.p0 - t.open.stop > 0 && px - t.open.p0 > t.open.p0 - t.open.stop) return;
         const p = px, stop = t.open && t.open.exitLv ? t.open.exitLv : (t.open ? t.open.stop : e.price - 2 * t.atr);
         const atrStop = t.open ? t.open.stop : e.price - 2 * t.atr;   // 开仓时定下的 2 倍 ATR 止损（仓位计算仍用原来的 stop，规则不变）
         events.push({ coin: b, kind: "topen", price: p, sigPrice: e.price, stop, sig: e.t, important: true, title: `${b} 开多 · 日线趋势${late}`,
