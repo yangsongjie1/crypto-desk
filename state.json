@@ -103,7 +103,12 @@
   "AVAX|swing|1796270400000|平空",
   "LINK|swing|1796270400000|平空",
   "LTC|swing|1796270400000|平空",
-  "LTC|qxs|1796284800000|平空"
+  "LTC|qxs|1796284800000|平空",
+  "ADA|swing|1796284800000|平空",
+  "DOT|swing|1796284800000|平空",
+  "BCH|swing|1796284800000|平空",
+  "BCH|qxs|1796299200000|平空",
+  "EVAA|qxe|1796299200000|平多"
  ],
  "swing": {
   "BTC": {
@@ -116,39 +121,39 @@
   },
   "SOL": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "BNB": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "XRP": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "DOGE": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "ADA": {
    "dir": -1,
-   "action": "持空中"
+   "action": "平空"
   },
   "AVAX": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "LINK": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "LTC": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "DOT": {
    "dir": -1,
-   "action": "持空中"
+   "action": "平空"
   },
   "TRX": {
    "dir": -1,
@@ -156,7 +161,7 @@
   },
   "BCH": {
    "dir": -1,
-   "action": "持空中"
+   "action": "平空"
   }
  },
  "v3": 1,

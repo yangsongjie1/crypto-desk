@@ -1143,5 +1143,27 @@
   "title": "LTC 平空 · 双轨实验线",
   "body": "离场原因：4 小时 RSI 跌破 35 止盈\n离场价 40.370，现价 40.370\n这笔约 +2.1%（已扣手续费，按信号价）\n只平空，不反手做多\n—— 平仓 ——\n币安 U 本位合约 LTCUSDT：平空全部（市价或盘口限价），再撤掉之前挂的保险止损单。点这条推送直接打开币安 LTC 合约",
   "link": "https://www.binance.com/zh-CN/futures/LTCUSDT"
+ },
+ {
+  "t": 1796299302562,
+  "coin": "BCH",
+  "kind": "qsclose",
+  "price": 195.95,
+  "sigPrice": 195.95,
+  "sig": 1796299200000,
+  "title": "BCH 平空 · 双轨实验线",
+  "body": "离场原因：4 小时 RSI 跌破 35 止盈\n离场价 195.950，现价 195.950\n这笔约 +0.0%（已扣手续费，按信号价）\n只平空，不反手做多\n—— 平仓 ——\n币安 U 本位合约 BCHUSDT：平空全部（市价或盘口限价），再撤掉之前挂的保险止损单。点这条推送直接打开币安 BCH 合约",
+  "link": "https://www.binance.com/zh-CN/futures/BCHUSDT"
+ },
+ {
+  "t": 1796299302562,
+  "coin": "EVAA",
+  "kind": "qclose",
+  "price": 5.4252,
+  "sigPrice": 5.1573,
+  "sig": 1796299200000,
+  "title": "EVAA 平多 · 双轨实验线（新币）",
+  "body": "离场原因：4小时双轨死叉\n离场价 5.1573，现价 5.4252\n这笔约 +7.4%（已扣手续费，按信号价）\n—— 平仓 ——\n币安 U 本位合约 EVAAUSDT：平多全部（市价或盘口限价），再撤掉之前挂的保险止损单。点这条推送直接打开币安 EVAA 合约",
+  "link": "https://www.binance.com/zh-CN/futures/EVAAUSDT"
  }
 ]
