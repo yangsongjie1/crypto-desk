@@ -2283,6 +2283,7 @@ const ICT_URL = "https://aa-relay.yangsongjie521.workers.dev/ict";
 async function loadICT() {
   try { const j = await getJSON(ICT_URL + "?n=3000&t=" + Date.now(), 15000); S.ict = (j.rows || []).filter(x => !/TEST/.test(x.msg || "") && x.coin !== "TEST"); S.ictErr = null; }
   catch (e) { S.ictErr = "ICT 记录暂时没读到，30 秒后自动再试。"; }
+  try { S.ictBig = await getJSON(ICT_URL.replace(/\/ict$/, "/big") + "?t=" + Date.now(), 15000); } catch (e) { }   // 12-04：中转算的大方向（美股看 QQQ + 16 只，Yahoo 日线）
   S.ictAt = Date.now();
   if (S.tab === "ict") render();
 }
@@ -2322,7 +2323,10 @@ function ictC2Section(R) {
     const L = k.ts.at(-1) + 864e5 > now ? k.c.length - 2 : k.c.length - 1, e = (n) => { const a = 2 / (n + 1); let o = k.c[0]; for (let i = 1; i <= L; i++) o = a * k.c[i] + (1 - a) * o; return o; };
     const c = k.c[L], e20 = e(20), e50 = e(50), e200 = e(200); return c > e200 && e20 > e50 ? 1 : c < e200 && e20 < e50 ? -1 : 0; };
   const wantOf = x => BIG ? BIG : dDirOf(x.coin);
-  const ok = x => x.stk || BIG == null || wantOf(x) === x.dir;
+  // 12-04 晚：美股也只做顺大方向的。大方向 = QQQ 日线向下或 16 只里 ≥10 只日线向下 → 做空；QQQ 向上且 ≥10 只向上 → 做多；否则看个股自己的日线（中转用 Yahoo 日线算，每小时更新）
+  //   12-02～12-03 中转记录价，40 个确认 C2，C2 后 1 小时：顺大方向 29 笔 赢 62% 平均 +0.48%；逆 11 笔 55% +0.11%。样本太少，只是方向一致
+  const BS = S.ictBig && S.ictBig.stk && S.ictBig.stk.d != null ? S.ictBig.stk : null;
+  const ok = x => x.stk ? (!BS || (BS.d || (BS.c && BS.c[x.coin]) || 0) === x.dir) : (BIG == null || wantOf(x) === x.dir);
   const done = all.filter(x => !x.live), avg = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
   const res1 = x => x.end3 != null ? x.end3 : x.move;   // 1 小时后的结果（C3 那 1 小时）
   const grpS = xs => { const v = xs.map(res1).filter(r => r != null); return v.length ? `<b>${v.length}</b> 个，赚的 <b>${Math.round(v.filter(r => r > 0).length / v.length * 100)}%</b>，平均 ${pc(avg(v))}` : "还没有"; };
@@ -2351,7 +2355,7 @@ function ictC2Section(R) {
       + step("C4", c4 ? "延续·拿剩下一半" : "延续", c4 ? "now" : "", c4 ? `剩 ${Math.round(left4 / 60e3)} 分` : "");
     const head = st === "live" ? `<span class="aa-new">现在在 C3 这 1 小时</span>` : c4 ? `<span class="aa-new">C3 吃到了 · 现在在 C4</span>` : res != null && res > 0 ? `<span class="aa-g s">已结束 · 吃到</span>` : `<span class="aa-g w">已结束 · 没吃到</span>`;
     return `<article class="aa-card ${long ? "up" : "down"} ${st === "live" ? "new" : ""}">
-      <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">${long ? "看多 ▲" : "看空 ▼"}</span>${head}</div>${x.stk ? "" : ok(x) ? `<span class="aa-g s">顺大方向</span>` : `<span class="aa-g w">逆大方向 · 不做</span>`}</header>
+      <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">${long ? "看多 ▲" : "看空 ▼"}</span>${head}</div>${x.stk && !BS ? "" : ok(x) ? `<span class="aa-g s">顺大方向</span>` : `<span class="aa-g w">逆大方向 · 不做</span>`}</header>
       <div class="c2-steps">${steps}</div>
       <div class="c2-body">${svg(long, st)}<div>
         <div class="c2-big" style="color:var(${res == null ? "--muted" : res >= 0 ? "--green" : "--red"})">${res == null ? "—" : `${res >= 0 ? "+" : ""}${(res * 100).toFixed(2)}%`}</div>
@@ -2366,13 +2370,17 @@ function ictC2Section(R) {
   const tabs = [["stk", "美股"], ["crypto", "币"], ["all", "全部"]].map(([k, w]) => `<button class="${mode === k ? "on" : ""}" data-ictc2="${k}">${w}</button>`).join("");
   const liveL = all.filter(x => (x.live || x.inC4) && ok(x)), liveX = all.filter(x => x.live && !ok(x)), rest = done.filter(x => ok(x) && !x.inC4).slice(0, 40);
   const bigW = BIG == null ? "正在算大方向…" : BIG < 0 ? "做空 ▼" : BIG > 0 ? "做多 ▲" : "不明";
-  const bigBox = mode === "stk" ? "" : `<div class="ict-big ${BIG < 0 ? "down" : BIG > 0 ? "up" : ""}"><div><span>现在大方向</span><b>${bigW}</b></div><p>${BIG == null ? "行情还在加载，算完前先全部列出。" : BIG ? `${esc(ms.head)}。<b>这页只列${BIG < 0 ? "做空" : "做多"}的 C2</b>，${BIG < 0 ? "做多" : "做空"}的收在最下面，不做。` : `${esc(ms.head)}。大方向不明，每个币按它自己的日线走：日线向下只做空、向上只做多，日线也不明的不做。信号会少，没有就等。`}</p></div>`;
+  const stkW = d => d < 0 ? "日线向下" : d > 0 ? "日线向上" : "日线不明";
+  const bigBoxS = !BS ? `<div class="ict-big"><div><span>美股大方向</span><b>…</b></div><p>美股大方向还没读到（中转每小时用 Yahoo 日线算一次），读到之前多空都列出。</p></div>`
+    : `<div class="ict-big ${BS.d < 0 ? "down" : BS.d > 0 ? "up" : ""}"><div><span>美股大方向</span><b>${BS.d < 0 ? "做空 ▼" : BS.d > 0 ? "做多 ▲" : "不明"}</b></div><p>QQQ ${stkW(BS.c && BS.c.QQQ)}，${BS.n || 16} 只里 ${BS.dn} 只日线向下、${BS.up} 只向上。${BS.d ? `<b>美股只列${BS.d < 0 ? "做空" : "做多"}的 C2</b>，${BS.d < 0 ? "做多" : "做空"}的收起来不做。${BS.d < 0 ? "做空美股要融资账户（富途需开通卖空）；不能卖空的话，下跌市里美股这页就是“不做”。" : ""}` : "方向不明，每只按它自己的日线：向下只空、向上只多，不明的不做。"}${BS.c && BS.d ? (L => L ? ` 注意：${L} 自己的日线是${BS.d < 0 ? "向上" : "向下"}的，和大方向相反，${BS.d < 0 ? "空" : "买"}它们更容易被反抽。` : "")(Object.entries(BS.c).filter(([k, v]) => v === -BS.d).map(([k]) => esc(k)).join("、")) : ""}</p></div>`;
+  const bigBoxC = `<div class="ict-big ${BIG < 0 ? "down" : BIG > 0 ? "up" : ""}"><div><span>币大方向</span><b>${bigW}</b></div><p>${BIG == null ? "行情还在加载，算完前先全部列出。" : BIG ? `${esc(ms.head)}。<b>这页只列${BIG < 0 ? "做空" : "做多"}的 C2</b>，${BIG < 0 ? "做多" : "做空"}的收在最下面，不做。` : `${esc(ms.head)}。大方向不明，每个币按它自己的日线走：日线向下只做空、向上只做多，日线也不明的不做。信号会少，没有就等。`}</p></div>`;
+  const bigBox = mode === "stk" ? bigBoxS : mode === "crypto" ? bigBoxC : bigBoxC + bigBoxS;
   return `<section class="ad-panel ict-c2">
     <h2>C2 → C3 观察（吃 C3 这 1 小时）</h2>
     <div class="ict-tabs">${tabs}</div>
-    <p class="why">规则：Fractal Model（5 分钟找进场、1 小时定结构）出现<b>确认的 Candle 2</b>（不带 Potential）就列在这里。图上 C1～C4 是 <b>1 小时 K 线</b>（5 分钟图只是用来找进场点），所以 C3 就是 C2 之后的<b>那 1 小时</b>：C2 一确认就进，<b>C3 收盘时：亏了全平；赚了平一半，剩下一半止损挪到进场价，拿到 C4 收盘全平</b>，C4 之后不再拿。实测（顺大方向）：只拿 C3 平均每笔 +0.51%，一半拿到 C4 +0.56%，全拿到 C4 +0.63%；C3 亏的再拿一小时平均还是亏，所以亏了就走。指标自己的 Candle 3 提醒很少发（两天半只有 90 条），所以不靠它判断，直接看 1 小时后的价格。<b>只做顺大方向的</b>（大方向和首页同一个判断）：两天半实测顺大方向的赚钱比例 68%、逆大方向的只有 50%，扣费后逆的是亏的。美股开盘时段（马尼拉约 22:30–05:00）盯这一页。<b>还在观察期，没有回测过</b>，先看不下单或极小仓，12-11 用这些记录算结果。</p>
+    <p class="why">规则：Fractal Model（5 分钟找进场、1 小时定结构）出现<b>确认的 Candle 2</b>（不带 Potential）就列在这里。图上 C1～C4 是 <b>1 小时 K 线</b>（5 分钟图只是用来找进场点），所以 C3 就是 C2 之后的<b>那 1 小时</b>：C2 一确认就进，<b>C3 收盘时：亏了全平；赚了平一半，剩下一半止损挪到进场价，拿到 C4 收盘全平</b>，C4 之后不再拿。实测（顺大方向）：只拿 C3 平均每笔 +0.51%，一半拿到 C4 +0.56%，全拿到 C4 +0.63%；C3 亏的再拿一小时平均还是亏，所以亏了就走。指标自己的 Candle 3 提醒很少发（两天半只有 90 条），所以不靠它判断，直接看 1 小时后的价格。<b>只做顺大方向的</b>（币的大方向和首页同一个判断；美股看 QQQ 和 16 只股票的日线）：两天半实测顺大方向的赚钱比例 68%、逆大方向的只有 50%，扣费后逆的是亏的。美股开盘时段（马尼拉约 22:30–05:00）盯这一页。<b>还在观察期，没有回测过</b>，先看不下单或极小仓，12-11 用这些记录算结果。</p>
     ${bigBox}
-    ${mode === "stk" ? `<div class="aa-row"><span>已结束的（C2 后 1 小时）：${grpS(done)}</span><span class="aa-muted">美股暂时没有大方向数据，多空都列出；样本很少，只看不做</span></div>` : `<div class="aa-row"><span>已结束 · <b>顺大方向</b>：${grpS(done.filter(x => !x.stk && ok(x)))}　·　逆大方向：${grpS(done.filter(x => !x.stk && !ok(x)))}</span><span class="aa-muted">未扣手续费（币来回约 0.1%～0.2%）· 价格来自中转记录，只是近似</span></div>`}
+    ${mode === "stk" ? `<div class="aa-row"><span>已结束 · <b>顺大方向</b>：${grpS(done.filter(ok))}　·　逆大方向：${grpS(done.filter(x => !ok(x)))}</span><span class="aa-muted">美股样本很少，只看不做 · 中转不推美股</span></div>` : `<div class="aa-row"><span>已结束 · <b>顺大方向</b>：${grpS(done.filter(x => !x.stk && ok(x)))}　·　逆大方向：${grpS(done.filter(x => !x.stk && !ok(x)))}</span><span class="aa-muted">未扣手续费（币来回约 0.1%～0.2%）· 价格来自中转记录，只是近似</span></div>`}
     <h3>进行中 · 可以看的（${liveL.length}）</h3><div class="aa-cards">${liveL.map(card).join("") || `<div class="aa-muted" style="padding:8px 2px">现在没有进行中的 C2。${mode === "stk" ? "美股只在开盘时段出信号。" : ""}</div>`}</div>
     ${liveX.length ? `<details><summary>逆大方向的（不做，${liveX.length} 个）</summary><div class="aa-cards">${liveX.map(card).join("")}</div></details>` : ""}
     <details><summary>已结束的（最近 3 天，${rest.length} 个）</summary><div class="aa-cards">${rest.map(card).join("")}</div></details>
