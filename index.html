@@ -2291,7 +2291,8 @@ function ictGradeOf(x) {   // 和中转同一套规则（12-01）：A 只推这�
 
 // 12-04：C2 → C3 观察（使用者要求）。Fractal Model 5m-1H：确认的 Candle 2（不带 Potential）出来后，看 3 小时内同方向 Candle 3 有没有出、价格走了多少
 function ictC2Section(R) {
-  const H = 3600e3, now = Date.now(), WIN = 3 * H, mode = S.ictC2 || "stk";
+  const pc = r => r == null ? "—" : `<b style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(2)}%</b>`;
+  const H = 3600e3, now = Date.now(), WIN = 1 * H, mode = S.ictC2 || "stk";   // 12-04 晚：C1～C4 是 1 小时 K 线，C3 就是 C2 之后那 1 小时；实测利润都在第 1 小时，3 小时后吐回去
   const tm = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const isC = (x, k) => new RegExp("Candle " + k).test(x.ev || "") && !x.potential && x.dir;
   const byCoin = {}; for (const x of R) (byCoin[x.coin] = byCoin[x.coin] || []).push(x);
@@ -2302,12 +2303,12 @@ function ictC2Section(R) {
     const live = !c3 && now - x.t < WIN;
     const nowRec = x.stk ? lastPx(x.coin, now) : null, n = x.stk ? (nowRec && nowRec.t > x.t ? nowRec.px : null) : ((S.aaPx && S.aaPx[x.coin]) || S.coins?.[x.coin]?.price || null);
     const endRec = !c3 && !live ? lastPx(x.coin, x.t + WIN) : null;
-    const move = c3 && c3.px && x.px ? x.dir * (c3.px / x.px - 1) : null, now3 = n && x.px ? x.dir * (n / x.px - 1) : null, end3 = endRec && endRec.t > x.t && x.px ? x.dir * (endRec.px / x.px - 1) : null;
+    const move = c3 && c3.px && x.px ? x.dir * (c3.px / x.px - 1) : null, now3 = n && x.px ? x.dir * (n / x.px - 1) : null, end3 = endRec && endRec.t > x.t + 20 * 60e3 && x.px ? x.dir * (endRec.px / x.px - 1) : null;
     return { ...x, c3, live, n, move, now3, end3 };
   }).filter(x => mode === "all" || (mode === "stk" ? x.stk : !x.stk)).sort((a, b) => b.t - a.t);
-  const done = all.filter(x => !x.live), hit = done.filter(x => x.c3), avg = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
-  const mHit = avg(hit.map(x => x.move).filter(v => v != null)), mEnd = avg(done.map(x => x.c3 ? x.move : x.end3).filter(v => v != null));
-  const pc = r => r == null ? "—" : `<b style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(2)}%</b>`;
+  const done = all.filter(x => !x.live), avg = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+  const res1 = x => x.end3 != null ? x.end3 : x.move;   // 1 小时后的结果（C3 那 1 小时）
+  const grpS = xs => { const v = xs.map(res1).filter(r => r != null); return v.length ? `<b>${v.length}</b> 个，赚的 <b>${Math.round(v.filter(r => r > 0).length / v.length * 100)}%</b>，平均 ${pc(avg(v))}` : "还没有"; };
   const aaChip = x => x.aa ? `<span class="aa-g ${x.aligned ? "p" : "w"}">AlgoAlpha ${x.aa > 0 ? "多" : "空"}${x.aligned ? " · 同向" : " · 反向"}</span>` : `<span class="aa-g w">AlgoAlpha 没方向</span>`;
   // 卡片：仿 Fractal Model 图上的 C1 → C2 → C3 → C4 四根 1 小时 K 线，标出现在在哪一步
   const svg = (long, st) => {
@@ -2325,30 +2326,31 @@ function ictC2Section(R) {
       ${c3live ? `<path d="M66 ${Y(36)} L66 ${Y(18)}" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#ah${long ? 1 : 0})"/><defs><marker id="ah${long ? 1 : 0}" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="var(--accent)"/></marker></defs>` : ""}
     </svg>`; };
   const card = x => { const long = x.dir > 0, st = x.c3 ? "hit" : x.live ? "live" : "miss";
-    const res = x.c3 ? x.move : x.live ? x.now3 : x.end3, left = Math.max(0, WIN - (now - x.t));
+    const res = x.live ? x.now3 : (x.end3 != null ? x.end3 : x.move), left = Math.max(0, WIN - (now - x.t));
     const step = (k, lab, cls, sub) => `<div class="c2-step ${cls}"><b>${k}</b>${lab}${sub ? `<div>${sub}</div>` : ""}</div>`;
     const steps = step("C1", "前一根", "done", "") + step("C2", "扫完收回", "done", tm(x.t).split(" ")[1])
-      + step("C3", "扩张·要吃的", st === "hit" ? "done hit" : st === "live" ? "now" : "miss", st === "hit" ? tm(x.c3.t).split(" ")[1] : st === "live" ? `剩 ${Math.round(left / 60e3)} 分` : "没出")
+      + step("C3", "这 1 小时·要吃的", st === "live" ? "now" : res != null && res > 0 ? "done hit" : "miss", st === "live" ? `剩 ${Math.round(left / 60e3)} 分` : res == null ? "没数据" : res > 0 ? "吃到了" : "没吃到")
       + step("C4", "延续", "", "");
-    const head = st === "hit" ? `<span class="aa-g s">C3 已出现</span>` : st === "live" ? `<span class="aa-new">现在在 C2 → C3</span>` : `<span class="aa-g w">3 小时没出 C3</span>`;
+    const head = st === "live" ? `<span class="aa-new">现在在 C3 这 1 小时</span>` : res != null && res > 0 ? `<span class="aa-g s">已结束 · 吃到</span>` : `<span class="aa-g w">已结束 · 没吃到</span>`;
     return `<article class="aa-card ${long ? "up" : "down"} ${st === "live" ? "new" : ""}">
       <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">${long ? "看多 ▲" : "看空 ▼"}</span>${head}</div>${x.aa ? `<span class="aa-g ${x.aligned ? "p" : "w"}">AlgoAlpha ${x.aligned ? "同向" : "反向"}</span>` : `<span class="aa-g w">AlgoAlpha 没方向</span>`}</header>
       <div class="c2-steps">${steps}</div>
       <div class="c2-body">${svg(long, st)}<div>
         <div class="c2-big" style="color:var(${res == null ? "--muted" : res >= 0 ? "--green" : "--red"})">${res == null ? "—" : `${res >= 0 ? "+" : ""}${(res * 100).toFixed(2)}%`}</div>
-        <div class="aa-muted">${st === "hit" ? "C2 → C3 吃到的" : st === "live" ? "C2 到现在（按方向算）" : "C2 之后 3 小时"}</div>
+        <div class="aa-muted">${st === "live" ? "C2 到现在（按方向算）" : "C2 之后 1 小时（C3 收盘）"}</div>
         <div class="c2-kv" style="margin-top:4px"><span>C2 价</span><b>${x.px != null ? px(x.px) : "—"}</b>${x.c3 ? `<span>C3 价</span><b>${px(x.c3.px)}</b>` : x.live ? `<span>现价</span><b>${x.n ? px(x.n) : x.stk ? "看富途" : "—"}</b>` : ""}</div>
       </div></div>
       ${st === "live" ? `<div class="c2-time"><i style="width:${Math.round((1 - left / WIN) * 100)}%"></i></div>
-      <div class="c2-do"><span>${long ? "做多" : "做空"}</span><span>止损：C2 那根 1 小时 K 线${long ? "最低点下方" : "最高点上方"}</span><span>目标：2 倍风险 / C3 收盘</span><span>${x.stk ? "美股收盘前平" : "3 小时没出 C3 就走"}</span></div>` : ""}
+      <div class="c2-do"><span>${long ? "做多" : "做空"}</span><span>止损：C2 那根 1 小时 K 线${long ? "最低点下方" : "最高点上方"}</span><span>提前到 2 倍风险也可以先走</span><span>C3 这根 1 小时 K 线收盘就平（约 ${new Date(x.t + WIN).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}）</span></div>` : ""}
     </article>`; };
   const tabs = [["stk", "美股"], ["crypto", "币"], ["all", "全部"]].map(([k, w]) => `<button class="${mode === k ? "on" : ""}" data-ictc2="${k}">${w}</button>`).join("");
   const liveL = all.filter(x => x.live), rest = all.filter(x => !x.live).slice(0, 40);
   return `<section class="ad-panel ict-c2">
-    <h2>C2 → C3 观察（吃 C3 那段）</h2>
+    <h2>C2 → C3 观察（吃 C3 这 1 小时）</h2>
     <div class="ict-tabs">${tabs}</div>
-    <p class="why">规则：Fractal Model（5 分钟找进场、1 小时定结构）出现<b>确认的 Candle 2</b>（不带 Potential）就列在这里，接下来 3 小时盯同方向的 Candle 3。卡片右上角：C3 出现了 = C2 到 C3 的涨跌（按方向算，正数 = 吃到）；进行中 = 到现在；没出 C3 = 3 小时后的结果。美股开盘时段（马尼拉约 22:30–05:00）盯这一页。<b>还在观察期，没有回测过</b>，先看不下单或极小仓，12-11 用这些记录算结果。</p>
-    <div class="aa-row"><span>最近 3 天已结束的 C2：<b>${done.length}</b> 个，3 小时内出 C3 的 <b>${done.length ? Math.round(hit.length / done.length * 100) : 0}%</b>；出 C3 时平均 ${pc(mHit)}；全部算上（没出 C3 按 3 小时后）平均 ${pc(mEnd)}</span><span class="aa-muted">未扣手续费 · 价格来自中转记录，只是近似</span></div>
+    <p class="why">规则：Fractal Model（5 分钟找进场、1 小时定结构）出现<b>确认的 Candle 2</b>（不带 Potential）就列在这里。图上 C1～C4 是 <b>1 小时 K 线</b>（5 分钟图只是用来找进场点），所以 C3 就是 C2 之后的<b>那 1 小时</b>：C2 一确认就进，C3 这根收盘就平。实测利润基本都在这 1 小时里，拿到 3 小时反而吐回去。指标自己的 Candle 3 提醒很少发（两天半只有 90 条），所以不靠它判断，直接看 1 小时后的价格。美股开盘时段（马尼拉约 22:30–05:00）盯这一页。<b>还在观察期，没有回测过</b>，先看不下单或极小仓，12-11 用这些记录算结果。</p>
+    <div class="aa-row"><span>已结束的（C2 后 1 小时）：${grpS(done)}</span><span class="aa-muted">未扣手续费（币来回约 0.1%～0.2%）· 价格来自中转记录，只是近似</span></div>
+    <div class="aa-row"><span>和 AlgoAlpha 同向：${grpS(done.filter(x => x.aa && x.aligned))}　·　反向：${grpS(done.filter(x => x.aa && !x.aligned))}</span></div>
     <h3>进行中（${liveL.length}）</h3><div class="aa-cards">${liveL.map(card).join("") || `<div class="aa-muted" style="padding:8px 2px">现在没有进行中的 C2。${mode === "stk" ? "美股只在开盘时段出信号。" : ""}</div>`}</div>
     <details><summary>已结束的（最近 3 天，${rest.length} 个）</summary><div class="aa-cards">${rest.map(card).join("")}</div></details>
   </section>`;
