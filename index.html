@@ -1630,12 +1630,11 @@ function nowDo(T, aaHTML) {
   const strip = h => (h || "").replace(/^<h3[^>]*>.*?<\/h3>/, "");
   const tm = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const sideW2 = x => x.side > 0 ? "多" : "空";
-  // 进场时机（11-24 历史成交体检）：做多信号出来越早进越好；做空等反弹 1 倍 ATR 再空、24 小时内没到就放弃（两段都更好）
+  // 进场时机：做多信号出来越早进越好（11-24）。12-06 改：只做顺大方向以后，空单也是马上进更好——顺大方向的空单等反弹 1 倍 ATR 每信号 −0.01%，马上进 +0.35%（50 币 2005 笔）
   const goA = [], holdA = [], noA = [];
   for (const x of rows) {
     const cand = x.vd && x.vd[0] === "s";
-    if (cand && x.side < 0 && x.atr && x.n && x.n < x.px + x.atr && x.age > 24) { x.vd = ["w", "放弃", "信号已过 24 小时还没反弹到进场价 + 1 倍 ATR，按回测规则放弃"]; noA.push(x); }
-    else if (cand && x.side > 0 && x.k != null && x.k > 1) { x.vd = ["p", "持有", "已经涨了 1 倍 ATR 以上"]; holdA.push(x); }
+    if (cand && x.k != null && x.k > 1) { x.vd = ["p", "持有", `已经${x.side > 0 ? "涨" : "跌"}了 1 倍 ATR 以上，没进的别追`]; holdA.push(x); }
     else if (cand) goA.push(x);
     else if (x.vd && x.vd[1] === "持有") holdA.push(x);
     else noA.push(x);
@@ -1645,10 +1644,9 @@ function nowDo(T, aaHTML) {
     const long = x.side > 0, stop = x.atr ? x.px - x.side * 3 * x.atr : null, tp = x.tp || [];
     const rel = x.n && x.px ? x.n / x.px - 1 : null, better = rel != null && (long ? rel < 0 : rel > 0);
     const relTxt = rel == null ? "" : `，现价 <b>${px(x.n)}</b>（比进场价${rel >= 0 ? "高" : "低"} ${Math.abs(rel * 100).toFixed(1)}%${better ? "，对你更有利" : ""}）`;
-    const lim = x.atr ? x.px + x.atr : null, until = new Date(x.t + 24 * 3600e3).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    const lim = x.atr ? x.px + x.side * x.atr : null, until = new Date(x.t + 24 * 3600e3).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
     const band = !lim ? "" : long ? `<b>怎么进：</b>信号后越早进越好。现价不超过 <b>${px(lim)}</b>（进场价 + 1 倍 ATR）就按现价进，超过别追。`
-      : x.n && x.n >= lim ? `<b>怎么进：</b>已经反弹到 ${px(lim)} 以上，现在可以按现价开空。`
-      : `<b>怎么进：</b>挂限价单在 <b>${px(lim)}</b>（进场价 + 1 倍 ATR）开空，等它反弹；到 ${until} 还没成交就放弃。回测里等反弹再空，比直接空平均每笔多赚约 0.7 个百分点，前后两段都成立。`;
+      : `<b>怎么进：</b>信号后越早进越好。现价不低于 <b>${px(lim)}</b>（进场价 − 1 倍 ATR）就按现价开空，低于别追。<span class="ad-small">（别等反弹：回测里顺大方向的空单等反弹再进，平均反而更差）</span>`;
     return `<div class="titem"><div class="srow"><b>${esc(x.b)}</b><span><span class="chip sys">AlgoAlpha</span><span class="chip">${x.grade} 级</span>${x.boost && x.boost.length ? `<span class="chip open">+${x.boost.length} ${x.boost.join("、")}也在做多</span>` : ""}<span class="chip ddown">现在可以开${sideW2(x)}</span></span></div>
       <p><b>现在可以开${sideW2(x)}。</b>信号 ${tm(x.t)}，进场价 ${px(x.px)}${relTxt}。</p><p>${band}</p>
       <p class="ad-small">其他三条线：${x.linesH}（"都没仓位"= 不加分也不否决；"信号时"= AlgoAlpha 出信号那一刻的状态）</p>
@@ -2234,12 +2232,17 @@ function aaDecide() {
   const A = S.aa, MAX = A.maxpos || 8, TPM = A.tpm || [2, 4, 6], H = 3600e3;
   const pxNow = b => (S.aaPx && S.aaPx[b]) || S.coins[b]?.price || null;
   const rows = Object.entries(A.pos || {}).filter(([b, p]) => p.side && !p.stk).map(([b, p]) => ({ b, ...p, n: pxNow(b) }));
+  // 12-06（使用者要求）：AlgoAlpha 也只做顺大方向的。大方向 = 首页同一个判断；方向不明时看这个币自己的日线，也不明就不过滤
+  //   回测（50 币 7940 笔，2022 起，扣 0.1%）：空单 顺大方向 +0.35% / 逆大方向（牛市里做空）−0.53%；多单 顺 +2.11% / 逆 +1.94%（多单差别小，2025 年起顺势多单反而更差 −1.74% vs −0.43%）
+  const msA = S.progress && S.progress.done >= S.progress.total ? marketState() : null, BIGA = msA ? (msA.kind === "bear" ? -1 : msA.kind === "bull" ? 1 : 0) : null;
+  const dDirA = b => { const k = S.coins?.[b]?.tf?.["1d"]?.k; if (!k || k.c.length < 210) return 0; const c = k.c, e = n => { const a = 2 / (n + 1); let o = c[0]; for (let i = 1; i < c.length; i++) o = a * c[i] + (1 - a) * o; return o; }; const L = c[c.length - 1]; return L > e(200) && e(20) > e(50) ? 1 : L < e(200) && e(20) < e(50) ? -1 : 0; };
   for (const x of rows) {
     const L = aaLinesNow(x.b, x), long = x.side > 0, ab = x.grade === "A" || x.grade === "B";
     x.L = L; x.r = x.n && x.px ? x.side * (x.n / x.px - 1) : null; x.k = x.n && x.atr ? x.side * (x.n - x.px) / x.atr : null; x.age = (Date.now() - x.t) / H;
     x.veto = !ab ? "" : long && L && L.sw ? "反弹做空正在空这个币" : !long && L && L.tr ? "唐奇安正在做多这个币" : "";
     x.boost = long && L ? [L.tr ? "唐奇安" : "", L.qx ? "双轨" : ""].filter(Boolean) : [];
-    x.ok = ab && !x.veto;
+    const want = BIGA == null ? 0 : BIGA || dDirA(x.b); x.ctr = want !== 0 && want !== x.side;
+    x.ok = ab && !x.veto && !x.ctr;
   }
   // 名额：先来先占（和回测一样，已在场的不让位）
   const ok = rows.filter(x => x.ok).sort((a, b) => a.t - b.t); ok.forEach((x, i) => x.slot = i < MAX);
@@ -2247,11 +2250,12 @@ function aaDecide() {
     if (!x.grade || !"ABCX".includes(x.grade)) return ["w", "评分中", "等几分钟"];
     if (x.grade === "C") return ["w", "不做", "评分太低（历史平均约 0）"];
     if (x.grade === "X") return ["w", "不做", "冲突：" + (x.why || (x.herd ? "同时十几个币一起翻空" : long(x) ? "双轨死叉中" : "双轨金叉中"))];
+    if (x.ctr) return ["w", "不做", `逆大方向：现在是${BIGA < 0 ? "下跌市，只做空" : BIGA > 0 ? "上涨市，只做多" : "方向不明，这个币日线和信号相反"}`];
     if (x.veto) return ["w", "先不进", x.veto + "（出信号后才变成冲突，已进的按止盈 / 保护价管理）"];
     if (!x.slot) return ["w", "名额满", `已有 ${MAX} 个 A/B 在场，没进就别进`];
     if (x.atr && x.n && x.side * (x.n - (x.px - x.side * 3 * x.atr)) <= 0) return ["w", "已触及保护价", "没进的别进"];
     if (x.k != null && x.k >= TPM[0]) return ["p", "持有", "已过止盈1，没进的不追；进了的把止损挪到进场价"];
-    if (x.age <= 8) return ["s", "做 · 一份", x.side < 0 && x.atr ? `空单可等反弹到 ${px(x.px + x.atr)} 再进` : "信号刚出，按现价进"];
+    if (x.age <= 8) return ["s", "做 · 一份", "信号刚出，按现价进"];
     return ["s", "持有 / 可补进", x.r != null && x.r < 0 ? "现价比进场价更好" : "现价离进场价不远就还能进"];
   };
   const long = x => x.side > 0;
@@ -2612,7 +2616,14 @@ function aaPage() {
   ${adSection("持仓卡片", `${live.length} 个在持仓（A ${live.filter(x => x.grade === "A").length} · B ${live.filter(x => x.grade === "B").length} · 不做 ${live.filter(x => x.grade === "C" || x.grade === "X").length}）· 新信号排最前 · 每 30 秒刷新${S.aaErr ? ` · <span style="color:var(--red)">${esc(S.aaErr)}</span>` : ""}`)}
   ${exits.length ? `<div class="aa-cards">${exits.map(x => `<article class="aa-card down ${Date.now() - x.t < 4 * 3600e3 ? "new" : ""}"><header><div><b class="aa-coin">${esc(x.b)}</b><span class="aa-tag down">美股 · 卖出</span>${Date.now() - x.t < 4 * 3600e3 ? `<span class="aa-new">新</span>` : ""}</div></header>
       <div class="aa-row"><span>卖出参考价 <b>${px(x.px)}</b> · ${tm(x.t)} · 日线</span></div><p class="aa-muted">AlgoAlpha 日线翻空：手上有 ${esc(x.b)} 就卖掉，然后空仓等下一次「买入」。美股只做多，不做空。没有持有就不用管。</p></article>`).join("")}</div>` : ""}
-  ${live.length ? `<div class="aa-cards">${live.map(card).join("")}</div>` : `<section class="ad-panel"><div class="ad-placeholder">现在没有持仓信号。币在 4 小时 K 线收盘、美股在日线收盘、信号反转时才发；第一条到了这里就会出现。</div></section>`}
+  ${(() => {   // 12-06：只做顺大方向的；逆大方向的币收起来（美股只做多，不按币的大方向过滤）
+      const ms = S.progress && S.progress.done >= S.progress.total ? marketState() : null, BG = ms ? (ms.kind === "bear" ? -1 : ms.kind === "bull" ? 1 : 0) : null;
+      const ctr = x => !x.stk && BG != null && BG !== 0 && x.side !== BG;
+      const box = BG == null ? "" : `<div class="ict-big ${BG < 0 ? "down" : BG > 0 ? "up" : ""}"><div><span>币大方向</span><b>${BG < 0 ? "做空 ▼" : BG > 0 ? "做多 ▲" : "不明"}</b></div><p>${esc(ms.head)}。${BG ? `<b>只做${BG < 0 ? "空" : "多"}单</b>，${BG < 0 ? "多" : "空"}单收在下面不做。<b>信号出来就按现价进，别等回调</b>：回测里等回调再进，会错过跑得最快的那些单，平均反而更差（多空都一样）。` : "方向不明，多空都列出。"}</p></div>`;
+      const L1 = live.filter(x => !ctr(x)), L2 = live.filter(ctr);
+      return box + (L1.length ? `<div class="aa-cards">${L1.map(card).join("")}</div>` : `<div class="aa-muted" style="margin:8px 2px 14px">现在没有顺大方向的持仓信号。</div>`) + (L2.length ? `<details><summary>逆大方向的（不做，${L2.length} 个）</summary><div class="aa-cards">${L2.map(card).join("")}</div></details>` : "");
+    })()}
+  ${live.length ? "" : `<section class="ad-panel"><div class="ad-placeholder">现在没有持仓信号。币在 4 小时 K 线收盘、美股在日线收盘、信号反转时才发；第一条到了这里就会出现。</div></section>`}
   ${(() => { const U50 = "BTC ETH SOL BNB XRP DOGE ADA AVAX LINK LTC DOT TRX BCH ZEC NEAR SUI PEPE WLD UNI QNT AAVE FET LIT INJ ARB FIL HBAR TIA XLM SAND APT GTC RLC ICP OP DASH OGN SEI ETC ATOM ENA ONDO WIF TAO HYPE SHIB BONK RENDER JUP TRUMP".split(" "), miss = U50.filter(b => !(A.pos || {})[b]);
     return miss.length ? `<p class="aa-idle">⚠ 状态未知：${miss.map(b => `<b>${esc(b)}</b>`).join("、")}。中转是 11-23 才接上的，这几个币从那以后一直没出新信号，它们之前的仓位（多半是之前开的空单）中转没记到，所以这里看不到。以 TradingView 图上 AlgoAlpha 的最后一个 ▲ / ▼ 为准，下次信号出来后会自动恢复。</p>` : ""; })()}
   ${idle.length ? `<p class="aa-idle">空仓等待：${idle.map(x => `<b>${esc(x.b)}</b>（${tm(x.t)} ${x.stk ? "卖出" : "平仓"}）`).join("、")}</p>` : ""}
