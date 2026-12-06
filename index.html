@@ -2235,7 +2235,8 @@ function aaDecide() {
   if (Date.now() - (S.aaAt || 0) > 60000 && !S.aaBusy) { S.aaBusy = true; loadAA().finally(() => { S.aaBusy = false; }); }
   const A = S.aa, MAX = A.maxpos || 8, TPM = A.tpm || [2, 4, 6], H = 3600e3;
   const pxNow = b => (S.aaPx && S.aaPx[b]) || S.coins[b]?.price || null;
-  const rows = Object.entries(A.pos || {}).filter(([b, p]) => p.side && !p.stk).map(([b, p]) => ({ b, ...p, n: pxNow(b) }));
+  const fix1000 = (v, ref) => v && ref && v < ref / 100 ? v * 1000 : v;   // 12-06：1000PEPE / 1000SHIB / 1000BONK 的单位保护
+  const rows = Object.entries(A.pos || {}).filter(([b, p]) => p.side && !p.stk).map(([b, p]) => ({ b, ...p, n: fix1000(pxNow(b), p.px) }));
   // 12-06（使用者要求）：AlgoAlpha 也只做顺大方向的。大方向 = 首页同一个判断；方向不明时看这个币自己的日线，也不明就不过滤
   //   回测（50 币 7940 笔，2022 起，扣 0.1%）：空单 顺大方向 +0.35% / 逆大方向（牛市里做空）−0.53%；多单 顺 +2.11% / 逆 +1.94%（多单差别小，2025 年起顺势多单反而更差 −1.74% vs −0.43%）
   const msA = S.progress && S.progress.done >= S.progress.total ? marketState() : null, BIGA = msA ? (msA.kind === "bear" ? -1 : msA.kind === "bull" ? 1 : 0) : null;
@@ -2251,7 +2252,7 @@ function aaDecide() {
   // 名额：先来先占（和回测一样，已在场的不让位）
   const ok = rows.filter(x => x.ok).sort((a, b) => a.t - b.t); ok.forEach((x, i) => x.slot = i < MAX);
   const verdict = x => {
-    if (!x.grade || !"ABCX".includes(x.grade)) return ["w", "评分中", "等几分钟"];
+    if (!x.grade || !"ABCX".includes(x.grade)) return x.age > 1 ? ["w", "没评分", "中转没算出等级，按不做处理"] : ["w", "评分中", "等几分钟"];
     if (x.grade === "C") return ["w", "不做", "评分太低（历史平均约 0）"];
     if (x.grade === "X") return ["w", "不做", "冲突：" + (x.why || (x.herd ? "同时十几个币一起翻空" : long(x) ? "双轨死叉中" : "双轨金叉中"))];
     if (x.veto) return ["w", "先不进", x.veto + "（出信号后才变成冲突，已进的按止盈 / 保护价管理）"];
@@ -2630,20 +2631,30 @@ function aaPage() {
   const tm = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const gradeOf = x => {
     if (x.stk || !x.side) return "";
-    if (!x.grade || !"ABCX".includes(x.grade)) return `<span class="aa-g w">评分中</span>`;
+    if (!x.grade || !"ABCX".includes(x.grade)) return `<span class="aa-g w">${Date.now() - x.t > 3600e3 ? "没评分 · 不做" : "评分中"}</span>`;
     const lab = x.grade === "A" ? "A 级" : x.grade === "B" ? (x.side > 0 && x.conf > 0 ? "B 级 · 已确认" : "B 级 · 一份") : x.grade === "C" ? "C 级 · 不做" : (x.herd ? "冲突 · 一窝蜂翻空" : "冲突 · 不做");
     return `<span class="aa-g ${x.grade === "A" ? "s" : x.grade === "B" ? "p" : "w"}">${lab}${x.grade === "A" && x.side > 0 && x.conf > 0 ? " · 已确认" : ""}</span>`;
   };
   const why = x => x.stk || !x.side || x.sc == null ? "" : `<div class="aa-why">评分 ${x.sc}/3：${x.heat ? "✓" : "✗"}热力${x.side > 0 ? "偏多" : "偏空"} · ${x.body ? "✓" : "✗"}信号 K 线够大 · ${x.btcOk ? "✓" : "✗"}BTC ${x.side > 0 ? "在日线 EMA200 上方" : "在日线 EMA200 下方"}${x.conflict ? ` · ⚠️${x.herd ? "同时十几个币翻空" : x.why || (x.side > 0 ? "双轨死叉中" : "双轨金叉中")}` : ""}${x.conf ? ` · 下一根 4 小时${x.conf > 0 ? "确认" : "没确认"}` : ""}</div>`;
   const gtxt = x => x.stk || !x.side ? "" : !x.grade || !"ABCX".includes(x.grade) ? "评分中" : x.grade === "X" ? "冲突" : x.grade + "级";
   const pc = (r, d = 1) => r == null ? "—" : `<span style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(d)}%</span>`;
-  const all = Object.entries(A.pos || {}).map(([b, p]) => ({ b, ...p, n: p.stk ? null : pxNow(b) })).sort((x, y) => y.t - x.t);
+  const all = Object.entries(A.pos || {}).map(([b, p]) => ({ b, ...p, n: p.stk ? null : ((v, r) => v && r && v < r / 100 ? v * 1000 : v)(pxNow(b), p.px) })).sort((x, y) => y.t - x.t);
   const live = all.filter(x => x.side && !(x.stk && x.side < 0)), idle = all.filter(x => !(x.side && !(x.stk && x.side < 0)));
   let seen = 0; try { seen = +localStorage.getItem("desk:aaSeen") || 0; } catch (e) {}
   // 11-25：美股「卖出」也是要操作的信号（手上有就卖），24 小时内单独显示卡片并进横幅
   const exits = idle.filter(x => x.stk && !x.side && Date.now() - x.t < 24 * 3600e3);
   const fresh = [...live, ...exits].filter(x => x.t > seen && Date.now() - x.t < 24 * 3600e3);
   const banner = fresh.length ? `<section class="aa-banner"><b>🔔 新信号</b> ${fresh.map(x => `${esc(x.b)} ${x.stk ? (x.side ? "买入" : "卖出") : x.side > 0 ? "做多" : "做空"}${gtxt(x) ? `[${gtxt(x)}]` : ""} ${px(x.px)}（${tm(x.t)}）`).join("；")}<button data-aaseen="${Math.max(...fresh.map(x => x.t))}">知道了</button></section>` : "";
+  // 12-06：卡片最上面一句话告诉你做不做——和首页"现在做什么"用同一套判断（aaDecide），保证两边说的一样
+  const vmap = {}; try { aaDecide(); (S.aaRows || []).forEach(r => { vmap[r.b] = r; }); } catch (e) { }
+  const verdictOf = x => {
+    if (x.stk) { const d = (Date.now() - x.t) / 864e5; return d <= 1.5 ? ["go", "✅ 买入", "美股只做多，日线信号刚出，富途按现价买"] : ["wait", "⏳ 持有中", `${Math.floor(d)} 天前的买入信号，没买的别追；买了的等卖出信号或止盈`]; }
+    const r = vmap[x.b]; if (!r || !r.vd) return null;
+    let [c, w, note] = r.vd;
+    if (c === "s" && r.k != null && r.k > 1) return ["wait", "⏳ 别追", `已经${x.side > 0 ? "涨" : "跌"}了 ${r.k.toFixed(1)} 倍 ATR，没进的别追；进了的继续拿`];
+    return [c === "s" ? "go" : c === "p" ? "wait" : "no", (c === "s" ? "✅ " : c === "p" ? "⏳ " : "❌ ") + w, note];
+  };
+  const verdictLine = x => { const v = verdictOf(x); return v ? `<div class="c2-verdict ${v[0]}">${v[1]}：${v[2]}</div>` : ""; };
   const card = x => {
     const long = x.side > 0, sell = x.stk ? "卖" : "平", r = x.n && x.px ? x.side * (x.n / x.px - 1) : null, hit = x.hit || 0, isNew = Date.now() - x.t < 4 * 3600e3;
     const tag = x.stk ? `<span class="aa-tag up">美股 · 买入持有</span>` : `<span class="aa-tag ${long ? "up" : "down"}">${long ? "做多" : "做空"}</span>`;
@@ -2658,11 +2669,11 @@ function aaPage() {
       }).join("") + `<div class="aa-rest">剩 ${100 - TPQ.reduce((a, b) => a + b, 0)}%：拿到 AlgoAlpha 反转信号再${sell}</div>`;
     }
     const stopPx = x.atr ? x.px - x.side * 3 * x.atr : null;
-    const guard = hit > 0 ? `已到止盈1：剩余仓位止损可挪到进场价 ${px(x.px)}（保本）` : stopPx ? `保护价 <b>${px(stopPx)}</b>（进场 ${long ? "−" : "+"} 3 倍 ATR，${long ? "跌破" : "涨破"}自己走${x.n && x.side * (x.n - stopPx) <= 0 ? "，<b style=\"color:var(--red)\">已触及</b>" : ""}）；到止盈1后可挪到进场价` : `没有固定止损，方向不对按你自己的止损走`;
+    const guard = hit > 0 ? `已到止盈 1：剩下的仓位把止损挪到进场价 <b>${px(x.px)}</b>，最差保本` : stopPx ? `止损价 <b>${px(stopPx)}</b>：价格${long ? "跌" : "涨"}到这里就认亏出场${x.n ? (x.side * (x.n - stopPx) <= 0 ? "，<b style=\"color:var(--red)\">已经到了</b>" : `（离现在还有 ${(Math.abs(stopPx / x.n - 1) * 100).toFixed(1)}%）`) : ""}。到止盈 1 后挪到进场价` : `没有固定止损，方向不对按你自己的止损走`;
     const link = x.stk ? `<span class="aa-muted">富途下单</span>` : `<a class="aa-go" href="https://www.binance.com/zh-CN/futures/${x.m === 1000 ? "1000" : ""}${esc(x.b)}USDT" target="_blank" rel="noopener">去币安 ↗</a>`;
     return `<article class="aa-card ${long ? "up" : "down"} ${isNew ? "new" : ""}">
-      <header><div><b class="aa-coin">${esc(x.b)}</b>${tag}${gradeOf(x)}${isNew ? `<span class="aa-new">新</span>` : ""}</div><div class="aa-r">${pc(r)}</div></header>
-      ${why(x)}<div class="aa-row"><span>进场 <b>${px(x.px)}</b> · ${tm(x.t)} · ${x.stk ? "日线" : "4 小时"}</span><span>${x.n ? `现价 <b>${px(x.n)}</b>` : x.stk ? "现价看富途" : "现价 —"}</span></div>
+      <header><div><b class="aa-coin">${esc(x.b)}</b>${tag}${gradeOf(x)}${isNew ? `<span class="aa-new">新</span>` : ""}</div><div class="aa-r">${pc(r)}<div class="ad-small" style="font-weight:400">进场到现在</div></div></header>
+      ${verdictLine(x)}${why(x)}<div class="aa-row"><span>进场 <b>${px(x.px)}</b> · ${tm(x.t)} · ${x.stk ? "日线" : "4 小时"}</span><span>${x.n ? `现价 <b>${px(x.n)}</b>` : x.stk ? "现价看富途" : "现价 —"}</span></div>
       ${bar}<div class="aa-ladder">${ladder}</div>
       <footer><span class="aa-muted">${guard}</span>${link}</footer></article>`;
   };
@@ -2701,8 +2712,11 @@ function aaPage() {
       const ms = S.progress && S.progress.done >= S.progress.total ? marketState() : null, BG = ms ? (ms.kind === "bear" ? -1 : ms.kind === "bull" ? 1 : 0) : null;
       const ctr = x => false;   // 12-06 复核：A/B 级不按大方向过滤（逆大方向的 A/B 单回测更好），框里只提示
       const box = BG == null ? "" : `<div class="ict-big ${BG < 0 ? "down" : BG > 0 ? "up" : ""}"><div><span>币大方向</span><b>${BG < 0 ? "做空 ▼" : BG > 0 ? "做多 ▲" : "不明"}</b></div><p>${esc(ms.head)}。<b>AlgoAlpha 只看等级，不按大方向过滤</b>：回测里 A/B 级中和大方向相反的单反而更好（AlgoAlpha 的打分已经包含 BTC 日线条件）。C 级和冲突的不做。<b>信号出来就按现价进，别等回调</b>：等回调会错过跑得最快的那些单，多空都一样。</p></div>`;
-      const L1 = live.filter(x => !ctr(x)), L2 = live.filter(ctr);
-      return box + (L1.length ? `<div class="aa-cards">${L1.map(card).join("")}</div>` : `<div class="aa-muted" style="margin:8px 2px 14px">现在没有顺大方向的持仓信号。</div>`) + (L2.length ? `<details><summary>逆大方向的（不做，${L2.length} 个）</summary><div class="aa-cards">${L2.map(card).join("")}</div></details>` : "");
+      const rank = x => { const v = verdictOf(x); return !v ? 1 : v[0] === "go" ? 0 : v[0] === "wait" ? 1 : 2; };
+      const L1 = live.filter(x => rank(x) < 2).sort((a, b) => rank(a) - rank(b) || b.t - a.t), L2 = live.filter(x => rank(x) === 2);
+      const lg = (A.log || []).filter(y => !y.stk && !y.tp && y.side && Date.now() - y.t < 24 * 3600e3), nL = lg.filter(y => y.side > 0).length, nS = lg.filter(y => y.side < 0).length;
+      const flow = `<div class="ict-big"><div><span>最近 24 小时</span><b>多 ${nL} · 空 ${nS}</b></div><p>AlgoAlpha 币信号：翻多 ${nL} 个、翻空 ${nS} 个。<b>注意和 ICT 不一样</b>：AlgoAlpha 是 4 小时波段，很多币同时翻空（10 分钟内 ≥ 10 个）反而是坏信号，回测平均 −3.6%，已经自动标成"冲突 · 一窝蜂翻空"不做；同时翻多的样本太少，不加分。</p></div>`;
+      return box + flow + (L1.length ? `<div class="aa-cards">${L1.map(card).join("")}</div>` : `<div class="aa-muted" style="margin:8px 2px 14px">现在没有能做的 AlgoAlpha 信号。</div>`) + (L2.length ? `<details><summary>不做的（C 级 / 冲突 / 名额满 / 已到止损，${L2.length} 个）</summary><div class="aa-cards">${L2.map(card).join("")}</div></details>` : "");
     })()}
   ${live.length ? "" : `<section class="ad-panel"><div class="ad-placeholder">现在没有持仓信号。币在 4 小时 K 线收盘、美股在日线收盘、信号反转时才发；第一条到了这里就会出现。</div></section>`}
   ${(() => { const U50 = "BTC ETH SOL BNB XRP DOGE ADA AVAX LINK LTC DOT TRX BCH ZEC NEAR SUI PEPE WLD UNI QNT AAVE FET LIT INJ ARB FIL HBAR TIA XLM SAND APT GTC RLC ICP OP DASH OGN SEI ETC ATOM ENA ONDO WIF TAO HYPE SHIB BONK RENDER JUP TRUMP".split(" "), miss = U50.filter(b => !(A.pos || {})[b]);
