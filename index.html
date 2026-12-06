@@ -337,6 +337,10 @@ nav button[aria-current="page"] {color:#e5f2ff;background:#1c324c;box-shadow:ins
 .c2-big{font-size:22px;font-weight:800;font-family:var(--num)}.c2-time{height:4px;border-radius:99px;background:var(--sunk);overflow:hidden}.c2-time i{display:block;height:100%;background:var(--accent)}
 .c2-do{display:flex;flex-wrap:wrap;gap:5px}.c2-do span{font-size:11.5px;padding:3px 8px;border-radius:99px;background:var(--sunk);border:1px solid var(--line);color:var(--ink)}
 .c2-rules{margin:6px 0 4px;padding-left:20px;font-size:13px;line-height:1.6}.c2-rules li{margin:2px 0}.c2-rules span{color:var(--muted);font-size:12px}
+.c2-verdict{margin:6px 0 2px;padding:8px 10px;border-radius:10px;font-size:14px;font-weight:600;line-height:1.5}
+.c2-verdict.go{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.c2-verdict.wait{background:color-mix(in srgb,var(--amber,#e0a030) 16%,transparent);color:var(--amber,#e0a030)}
+.c2-verdict.no{background:var(--sunk);color:var(--muted)}
 .ict-big{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:12px;padding:10px 14px;margin:10px 0}
 .ict-big.down{border-left-color:var(--red)}.ict-big.up{border-left-color:var(--green)}
 .ict-big>div{display:flex;flex-direction:column;min-width:96px}.ict-big>div span{font-size:12px;color:var(--muted)}
@@ -2331,7 +2335,7 @@ function ictC2Section(R) {
   const all = R.filter(x => isC(x, 2) && now - x.t < 3 * 24 * H).map(x => {
     const L = byCoin[x.coin] || [], c3 = L.find(y => y.t > x.t && y.t - x.t <= WIN && isC(y, 3) && y.dir === x.dir);
     const live = !c3 && now - x.t < WIN;
-    const nowRec = x.stk ? lastPx(x.coin, now) : null, n = x.stk ? (nowRec && nowRec.t > x.t ? nowRec.px : null) : ((S.aaPx && S.aaPx[x.coin]) || S.coins?.[x.coin]?.price || null);
+    const nowRec = x.stk ? lastPx(x.coin, now) : null, n = x.stk ? (nowRec && nowRec.t > x.t ? nowRec.px : null) : ((v => v && x.px && v < x.px / 100 ? v * 1000 : v)((S.aaPx && S.aaPx[x.coin]) || S.coins?.[x.coin]?.price || null));   // 12-06：PEPE 中转记的是 1000PEPE 价，现价要乘 1000
     const endRec = !c3 && !live ? lastPx(x.coin, x.t + WIN) : null;
     const move = c3 && c3.px && x.px ? x.dir * (c3.px / x.px - 1) : null, now3 = n && x.px ? x.dir * (n / x.px - 1) : null, end3 = endRec && endRec.t > x.t + 20 * 60e3 && x.px ? x.dir * (endRec.px / x.px - 1) : null;
     // 12-04 晚：C3 收盘赚了 → 平一半，另一半保本拿到 C4 收盘（顺大方向 203 笔：只到 C3 平均 +0.51%，一半到 C4 +0.56%，全拿到 C4 +0.63%；C3 亏的再拿 C4 平均 −0.04%，所以亏的直接走）
@@ -2394,6 +2398,14 @@ function ictC2Section(R) {
       ${c3live ? `<path d="M66 ${Y(36)} L66 ${Y(18)}" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#ah${long ? 1 : 0})"/><defs><marker id="ah${long ? 1 : 0}" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="var(--accent)"/></marker></defs>` : ""}
     </svg>`; };
   const hm = t => new Date(t).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  // 12-06（使用者观察）：只有一两个币出信号时胜率低，很多币一起出同方向时更好。2 年复刻回测（11.1 万笔）：
+  //   同一小时同方向减反方向 ≤ 2（零星）：第一年 −0.024%～−0.048% / 第二年 −0.017%～−0.034%，胜率 41%～45%；≥ 7（一边倒）：+0.021% / +0.035%，胜率 48%～49%。两年一致，但差距仍小于手续费
+  const hk = t => Math.floor(t / H), FC = {};
+  for (const y of all) if (!y.stk) { const k = hk(y.t) + "|" + y.dir; FC[k] = (FC[k] || 0) + 1; }
+  for (const y of all) if (!y.stk) { y.same = FC[hk(y.t) + "|" + y.dir] || 0; y.opp = FC[hk(y.t) + "|" + (-y.dir)] || 0; y.net = y.same - y.opp; }
+  const herdOk = x => x.stk || x.net == null || x.net >= 3;
+  const okAll = x => ok(x) && gate(x) && herdOk(x);
+  const why0 = x => !okDir(x) ? "逆着大方向" : small(x) ? `C2 那根太小（${x.c2x} 倍 ATR）` : !gate(x) ? `大盘趋势弱（BTC 1 小时 ADX ${ADXv.toFixed(0)}）` : !herdOk(x) ? `这个小时只有零星几个币出${x.dir < 0 ? "做空" : "做多"}信号（同方向 ${x.same} 个、反方向 ${x.opp} 个），力度弱` : "";
   const card = x => { const long = x.dir > 0, st = x.live ? "live" : x.c3 ? "hit" : "miss", c4 = x.inC4;
     const res = x.live ? x.now3 : res1(x), left = Math.max(0, WIN - (now - x.t)), left4 = Math.max(0, 2 * WIN - (now - x.t));
     const step = (k, lab, cls, sub) => `<div class="c2-step ${cls}"><b>${k}</b>${lab}${sub ? `<div>${sub}</div>` : ""}</div>`;
@@ -2402,15 +2414,16 @@ function ictC2Section(R) {
       + step("C4", c4 ? "延续·拿剩下一半" : "延续", c4 ? "now" : "", c4 ? `剩 ${Math.round(left4 / 60e3)} 分` : "");
     const head = st === "live" ? `<span class="aa-new">现在在 C3 这 1 小时</span>` : x.stopped ? `<span class="aa-g w">已止损 · XC2</span>` : c4 ? `<span class="aa-new">C3 吃到了 · 现在在 C4</span>` : res != null && res > 0 ? `<span class="aa-g s">已结束 · 吃到</span>` : `<span class="aa-g w">已结束 · 没吃到</span>`;
     return `<article class="aa-card ${long ? "up" : "down"} ${st === "live" ? "new" : ""}">
-      <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">${long ? "看多 ▲" : "看空 ▼"}</span>${head}</div>${!okDir(x) ? `<span class="aa-g w">逆大方向 · 不做</span>` : small(x) ? `<span class="aa-g w">C2 太小 · 不做</span>` : !gate(x) ? `<span class="aa-g w">大盘弱 · 不做</span>` : `${x.stk && !BS ? "" : `<span class="aa-g s">顺大方向</span>`}${x.c2x >= 1 ? `<span class="aa-g s">C2 强</span>` : ""}`}</header>
+      <header><div><b class="aa-coin">${esc(x.coin)}</b><span class="aa-tag ${long ? "up" : "down"}">${long ? "看多 ▲" : "看空 ▼"}</span>${head}</div>${!okDir(x) ? `<span class="aa-g w">逆大方向 · 不做</span>` : small(x) ? `<span class="aa-g w">C2 太小 · 不做</span>` : !gate(x) ? `<span class="aa-g w">大盘弱 · 不做</span>` : !herdOk(x) ? `<span class="aa-g w">力度弱 · 不做</span>` : `${x.stk && !BS ? "" : `<span class="aa-g s">顺大方向</span>`}${x.c2x >= 1 ? `<span class="aa-g s">C2 强</span>` : ""}`}</header>
       <div class="c2-steps">${steps}</div>
       <div class="c2-body">${svg(long, st)}<div>
         <div class="c2-big" style="color:var(${res == null ? "--muted" : res >= 0 ? "--green" : "--red"})">${res == null ? "—" : `${res >= 0 ? "+" : ""}${(res * 100).toFixed(2)}%`}</div>
-        <div class="aa-muted">${st === "live" ? "C2 到现在（按方向算）" : x.stopped ? `${hm(x.k5.stopT)} 打到止损` : "C2 之后 1 小时（C3 收盘）"}</div>
+        <div class="aa-muted">${st === "live" ? `如果在 C2 价${long ? "做多" : "做空"}，现在${res == null ? "" : res >= 0 ? "赚" : "亏"}这么多` : x.stopped ? `${hm(x.k5.stopT)} 打到止损` : "C2 之后 1 小时（C3 收盘）"}</div>
         <div class="c2-kv" style="margin-top:4px">${x.c2x != null ? `<span>C2 大小</span><b>${x.c2x} 倍 ATR</b>` : ""}<span>C2 价</span><b>${x.px != null ? px(x.px) : "—"}</b>${x.c3 ? `<span>C3 价</span><b>${px(x.c3.px)}</b>` : x.live ? `<span>现价</span><b>${x.n ? px(x.n) : x.stk ? "看富途" : "—"}</b>` : ""}</div>
       </div></div>
       ${st === "live" ? `<div class="c2-time"><i style="width:${Math.round((1 - left / WIN) * 100)}%"></i></div>
-      ${!(ok(x) && gate(x)) ? `<div class="c2-do"><span>${ok(x) ? `大盘趋势弱（BTC 1 小时 ADX ${ADXv.toFixed(0)}，要 ≥ 27），不做` : !okDir(x) ? "逆着大方向，不做" : `C2 那根太小（${x.c2x} 倍 ATR，要 ≥ 0.75），不做`}</span></div>` : `<div class="c2-do"><span>${long ? "做多" : "做空"}</span><span>止损${x.k5 && x.k5.sp ? ` <b>${px(x.k5.sp)}</b>${x.n ? `（离现价 ${(Math.abs(x.k5.sp / x.n - 1) * 100).toFixed(2)}%）` : ""}` : ""}：C2 那根 1 小时 K 线${long ? "最低点下方" : "最高点上方"}</span><span><b>C3 收盘全平</b>（约 ${hm(x.t + WIN)}）</span>${x.k5 ? `<span>15 分钟检查点（约 ${hm(x.k5.t15)}）${x.k5.p15 != null ? `：${x.k5.p15 >= 0 ? "+" : ""}${(x.k5.p15 * 100).toFixed(2)}% → ${x.k5.p15 > 0 ? "<b>赚了，按\"15 分钟赚了就走\"可以平</b>" : "没赚，拿到 C3 收盘"}` : ""}</span>` : ""}</div>`}`
+      <div class="c2-verdict ${!okAll(x) ? "no" : res != null && res > 0.005 ? "wait" : "go"}">${!okAll(x) ? `❌ 不做：${why0(x)}` : res != null && res > 0.005 ? `⏳ 已经往${long ? "上" : "下"}走了 ${(res * 100).toFixed(1)}%，别追，等下一个` : `✅ 可以${long ? "做多" : "做空"}：${x.n ? `现价 ${px(x.n)}${res != null ? (res < 0 ? `，比 C2 价还${long ? "低" : "高"} ${Math.abs(res * 100).toFixed(1)}%（进场价更好）` : "，和 C2 价差不多") : ""}` : "按现价进"}`}</div>
+      ${!okAll(x) ? "" : `<div class="c2-do"><span>止损价 <b>${x.k5 && x.k5.sp ? px(x.k5.sp) : `C2 那根 1 小时 K 线${long ? "最低点" : "最高点"}`}</b>：价格${long ? "跌" : "涨"}到这里就认亏出场${x.k5 && x.k5.sp && x.n ? `（离现在还有 ${(Math.abs(x.k5.sp / x.n - 1) * 100).toFixed(1)}%）` : ""}</span><span><b>${hm(x.t + WIN)} 不管赚亏全平</b>（C3 收盘）</span>${x.k5 ? `<span>15 分钟检查点（约 ${hm(x.k5.t15)}）${x.k5.p15 != null ? `：${x.k5.p15 >= 0 ? "+" : ""}${(x.k5.p15 * 100).toFixed(2)}% → ${x.k5.p15 > 0 ? "<b>赚了，按\"15 分钟赚了就走\"可以平</b>" : "没赚，拿到 C3 收盘"}` : ""}</span>` : ""}</div>`}`
       : x.stopped ? `<div class="c2-do"><span>价格${long ? "跌破 C2 低点" : "涨破 C2 高点"} ${px(x.k5.sp)}，按规则止损出场</span><span>这个 C2 失败了，指标图上会标成 XC2</span></div>`
       : c4 && ok(x) ? `<div class="c2-time"><i style="width:${Math.round((1 - left4 / WIN) * 100)}%"></i></div>
       <div class="c2-do"><span>C3 已经吃到：应该已平掉一半</span><span>剩下一半：止损挪到进场价（${x.px != null ? px(x.px) : "C2 价"}），不再亏钱</span><span>C4 收盘全平（约 ${hm(x.t + 2 * WIN)}），不再往后拿</span></div>` : ""}
@@ -2418,18 +2431,23 @@ function ictC2Section(R) {
   const tabs = [["stk", "美股"], ["crypto", "币"], ["all", "全部"]].map(([k, w]) => `<button class="${mode === k ? "on" : ""}" data-ictc2="${k}">${w}</button>`).join("");
   // 12-06：进行中的卡片排序 = 最容易进场的排前面：价格还没跑远（离 C2 价近或更好）、C3 剩的时间多。回测里没有任何条件能预测谁赢，所以不按"胜率"排
   const ease = x => { const run = x.now3 == null ? 0.002 : Math.max(0, x.now3); return run * 100 - Math.max(0, WIN - (now - x.t)) / 60e3 / 100; };
-  const liveL = all.filter(x => (x.live || x.inC4) && ok(x) && gate(x)).sort((a, b) => ease(a) - ease(b)), liveX = all.filter(x => x.live && !(ok(x) && gate(x))), rest = done.filter(x => ok(x) && !x.inC4).slice(0, 40);
+  const liveL = all.filter(x => (x.live || x.inC4) && okAll(x)).sort((a, b) => ease(a) - ease(b)), liveX = all.filter(x => x.live && !okAll(x)), rest = done.filter(x => ok(x) && !x.inC4).slice(0, 40);
   const bigW = BIG == null ? "正在算大方向…" : BIG < 0 ? "做空 ▼" : BIG > 0 ? "做多 ▲" : "不明";
   const stkW = d => d < 0 ? "日线向下" : d > 0 ? "日线向上" : "日线不明";
   const bigBoxS = !BS ? `<div class="ict-big"><div><span>美股大方向</span><b>…</b></div><p>美股大方向还没读到（中转每小时用 Yahoo 日线算一次），读到之前多空都列出。</p></div>`
     : `<div class="ict-big ${BS.d < 0 ? "down" : BS.d > 0 ? "up" : ""}"><div><span>美股大方向</span><b>${BS.d < 0 ? "做空 ▼" : BS.d > 0 ? "做多 ▲" : "不明"}</b></div><p>QQQ ${stkW(BS.c && BS.c.QQQ)}，${BS.n || 16} 只里 ${BS.dn} 只日线向下、${BS.up} 只向上。${BS.d ? `<b>美股只列${BS.d < 0 ? "做空" : "做多"}的 C2</b>，${BS.d < 0 ? "做多" : "做空"}的收起来不做。${BS.d < 0 ? "做空美股要融资账户（富途需开通卖空）；不能卖空的话，下跌市里美股这页就是“不做”。" : ""}` : "方向不明，每只按它自己的日线：向下只空、向上只多，不明的不做。"}${BS.c && BS.d ? (L => L ? ` 注意：${L} 自己的日线是${BS.d < 0 ? "向上" : "向下"}的，和大方向相反，${BS.d < 0 ? "空" : "买"}它们更容易被反抽。` : "")(Object.entries(BS.c).filter(([k, v]) => v === -BS.d).map(([k]) => esc(k)).join("、")) : ""}</p></div>`;
   const bigBoxC = `<div class="ict-big ${BIG < 0 ? "down" : BIG > 0 ? "up" : ""}"><div><span>币大方向</span><b>${bigW}</b></div><p>${BIG == null ? "行情还在加载，算完前先全部列出。" : BIG ? `${esc(ms.head)}。<b>这页只列${BIG < 0 ? "做空" : "做多"}的 C2</b>，${BIG < 0 ? "做多" : "做空"}的收在最下面，不做。` : `${esc(ms.head)}。大方向不明，每个币按它自己的日线走：日线向下只做空、向上只做多，日线也不明的不做。信号会少，没有就等。`}</p></div>`;
   const adxBox = mode === "stk" || ADXv == null ? "" : `<div class="ict-big ${strong ? "up" : ""}"><div><span>大盘趋势强度</span><b>${strong ? "强" : "弱"}</b></div><p>BTC 1 小时 ADX = <b>${ADXv.toFixed(0)}</b>（≥ 27 算强）。${strong ? "现在趋势够强，顺大方向的 C2 可以看。" : "<b>现在是震荡/趋势弱，币的 C2 先不做</b>，卡片收在下面。等 ADX 回到 27 以上再看。"}</p></div>`;
-  const bigBox = (mode === "stk" ? bigBoxS : mode === "crypto" ? bigBoxC : bigBoxC + bigBoxS) + adxBox;
+  const lastH = all.filter(x => !x.stk && now - x.t < 70 * 60e3).reduce((m, x) => Math.max(m, hk(x.t)), -1);
+  const fS = lastH < 0 ? 0 : FC[lastH + "|-1"] || 0, fL = lastH < 0 ? 0 : FC[lastH + "|1"] || 0, fNet = Math.abs(fS - fL), fDir = fS > fL ? "做空" : fL > fS ? "做多" : "";
+  const forceBox = mode === "stk" ? "" : lastH < 0 ? `<div class="ict-big"><div><span>这个小时的力度</span><b>—</b></div><p>最近 1 小时还没有确认的 C2。</p></div>`
+    : `<div class="ict-big ${fNet >= 7 ? (fS > fL ? "down" : "up") : ""}"><div><span>这个小时的力度</span><b>${fNet >= 7 ? "强" : fNet >= 3 ? "中" : "弱"}</b></div><p>${new Date(lastH * H).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })} 这一小时：<b>做空 ${fS} 个币、做多 ${fL} 个币</b>。${fNet >= 7 ? `一边倒地${fDir}，力度强，顺这个方向的 C2 可以看。` : fNet >= 3 ? `偏${fDir}，力度一般。` : "只有零星几个或多空都有，<b>力度弱，这个小时的币信号都不做</b>。"}<span class="ad-small">（2 年回测：一边倒 ≥ 7 个时胜率约 49%，零星 ≤ 2 个时约 43%；两年一致，但差距不大，只能少亏）</span></p></div>`;
+  const bigBox = (mode === "stk" ? bigBoxS : mode === "crypto" ? bigBoxC : bigBoxC + bigBoxS) + adxBox + forceBox;
   return `<section class="ad-panel ict-c2">
     <h2>C2 → C3 观察（吃 C3 这 1 小时）</h2>
     <div class="ict-tabs">${tabs}</div>
     <ol class="c2-rules">
+      <li><b>一起出信号的币要多</b>：同一小时同方向的比反方向多 3 个以上才做；只有一两个币出信号的不做。<span>（零星信号胜率更低，2 年数据两年都一样）</span></li>
       <li><b>大盘趋势要够强</b>：BTC 1 小时 ADX ≥ 27 才做，弱的时候（震荡）信号收起来。<span>（回测两年都是强的时候好一点、弱的时候亏，但差别很小，只能少亏，不能保证赚）</span></li>
       <li><b>只做顺大方向的</b>：看下面的大方向框，逆的收在折叠区不做。<span>（逆大方向的赚钱比例不到 4 成）</span></li>
       <li><b>C2 大小只作参考</b>：卡片上写"C2 大小"，中转不推 &lt; 0.75 倍的。<span>（最近几天大的更好，但 8 年复刻回测里没有差别）</span></li>
@@ -2443,7 +2461,7 @@ function ictC2Section(R) {
     ${mode === "stk" ? "" : (() => { const d5 = done.filter(x => !x.stk && ok(x) && x.k5 && x.k5.base != null); if (!d5.length) return ""; const f = k => { const v = d5.map(x => x.k5[k] - 0.001); return `赚钱 <b>${Math.round(v.filter(r => r > 0).length / v.length * 100)}%</b>，扣费后平均 ${pc(avg(v))}`; };
       return `<div class="aa-row"><span>两种出场对比（顺大方向 ${d5.length} 个，币安 5 分钟真实价，扣 0.1%）：拿到 C3 收盘 ${f("base")}　·　15 分钟赚了就走 ${f("quick")}</span><span class="aa-muted">长期回测：后者胜率高（63% 对 47%），但平均每笔一样，扣费后都是亏的</span></div>`; })()}
     <h3>进行中 · 可以看的（${liveL.length}）</h3>${liveL.length > 1 ? `<p class="aa-muted" style="margin:-4px 0 8px">排序：价格离 C2 价最近（还没跑远）、C3 剩时间最多的排前面，最容易按规则进场。没有按"胜率"排，因为回测里没有哪个条件能预测输赢。</p>` : ""}<div class="aa-cards">${liveL.map(card).join("") || `<div class="aa-muted" style="padding:8px 2px">现在没有进行中的 C2。${mode === "stk" ? "美股只在开盘时段出信号。" : ""}</div>`}</div>
-    ${liveX.length ? `<details><summary>逆大方向 / 大盘弱 / C2 太小的（不做，${liveX.length} 个）</summary><div class="aa-cards">${liveX.map(card).join("")}</div></details>` : ""}
+    ${liveX.length ? `<details><summary>不做的（逆大方向 / 大盘弱 / 力度弱 / C2 太小，${liveX.length} 个）</summary><div class="aa-cards">${liveX.map(card).join("")}</div></details>` : ""}
     <details><summary>已结束的（最近 3 天，${rest.length} 个）</summary><div class="aa-cards">${rest.map(card).join("")}</div></details>
   </section>`;
 }
