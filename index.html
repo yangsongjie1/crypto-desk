@@ -2302,8 +2302,8 @@ function aaDecide() {
 
 // ===== ICT 日内（2026-12-01）：toodegrees Fractal Model 5 分钟警报 → Cloudflare 中转 /ict；AlgoAlpha 管方向，Fractal Model 管进场 =====
 const ICT_URL = "https://aa-relay.yangsongjie521.workers.dev/ict";
-const yh5 = j => { const R = j.chart.result[0], q = R.indicators.quote[0], o = []; R.timestamp.forEach((t, i) => { if (q.open[i] != null && q.close[i] != null) o.push([t * 1000, q.open[i], q.high[i], q.low[i], q.close[i]]); });
-  return { ts: o.map(z => z[0]), o: o.map(z => z[1]), h: o.map(z => z[2]), l: o.map(z => z[3]), c: o.map(z => z[4]) }; };
+const yh5 = j => { const R = j.chart.result[0], q = R.indicators.quote[0], o = []; R.timestamp.forEach((t, i) => { if (q.open[i] != null && q.close[i] != null && (t * 1000) % 300e3 === 0) o.push([t * 1000, q.open[i], q.high[i], q.low[i], q.close[i]]); });   // 12-07：去掉 Yahoo 附带的实时价点
+  return { ts: o.map(z => z[0]), o: o.map(z => z[1]), h: o.map(z => z[2]), l: o.map(z => z[3]), c: o.map(z => z[4]), px: R.meta && R.meta.regularMarketPrice }; };
 async function loadICT() {
   refreshFutPx(); const YH = ICT_URL.replace(/\/ict$/, "/yh");
   try { const j = await getJSON(ICT_URL + "?n=3000&t=" + Date.now(), 15000); S.ict = (j.rows || []).filter(x => !/TEST/.test(x.msg || "") && x.coin !== "TEST"); S.ictErr = null; }
@@ -2370,7 +2370,7 @@ function ictC2Section(R) {
     const live = !c3 && now < c3End && !eod;
     // 12-06：同一个币前 4 小时内有反方向的确认 C2（例如 DOT / UNI：14:00 做多那一套在图上标到 C4，同一根 16:00 又是做空的 C2）→ 卡片上说明
     const oppSeq = L.filter(y => isC(y, 2) && y.dir === -x.dir && y.t < x.t && x.t - y.t <= 4 * H).pop() || null;
-    const KS = x.stk && S.ict5S && S.ict5S[x.coin], nowRec = x.stk ? lastPx(x.coin, now) : null, n = x.stk ? (KS && KS.ts.length && KS.ts[KS.ts.length - 1] > x.t - 300e3 ? KS.c[KS.c.length - 1] : nowRec && nowRec.t > x.t ? nowRec.px : null) : ((v => v && x.px && v < x.px / 100 ? v * 1000 : v)((S.aaPx && S.aaPx[x.coin]) || S.coins?.[x.coin]?.price || null));   // 12-06：PEPE 中转记的是 1000PEPE 价，现价要乘 1000
+    const KS = x.stk && S.ict5S && S.ict5S[x.coin], nowRec = x.stk ? lastPx(x.coin, now) : null, n = x.stk ? (KS && KS.ts.length && KS.ts[KS.ts.length - 1] > x.t - 300e3 ? (KS.px || KS.c[KS.c.length - 1]) : nowRec && nowRec.t > x.t ? nowRec.px : null) : ((v => v && x.px && v < x.px / 100 ? v * 1000 : v)((S.aaPx && S.aaPx[x.coin]) || S.coins?.[x.coin]?.price || null));   // 12-06：PEPE 中转记的是 1000PEPE 价，现价要乘 1000
     const endRec = !c3 && !live ? lastPx(x.coin, c3End) : null;
     const move = c3 && c3.px && x.px ? x.dir * (c3.px / x.px - 1) : null, end3 = endRec && endRec.t > x.t + 20 * 60e3 && x.px ? x.dir * (endRec.px / x.px - 1) : null;
     // 12-04 晚：C3 收盘赚了 → 平一半，另一半保本拿到 C4 收盘（顺大方向 203 笔：只到 C3 平均 +0.51%，一半到 C4 +0.56%，全拿到 C4 +0.63%；C3 亏的再拿 C4 平均 −0.04%，所以亏的直接走）
@@ -2597,7 +2597,9 @@ async function loadDipUS() {
   if (S.dipUSBusy) return; S.dipUSBusy = true;
   const yh = ICT_URL.replace(/\/ict$/, "/yh"), ek = t => new Date(t - 4 * 3600e3).toISOString().slice(0, 10);
   S.dipUS = S.dipUS || { d: {}, at: 0, hits: [], wait: [] };
-  const parse = j => { const R = j.chart.result[0], q = R.indicators.quote[0]; const a = R.timestamp.map((t, k) => [t * 1000, q.open[k], q.close[k]]).filter(x => x[1] != null && x[2] != null); return { ts: a.map(x => x[0]), o: a.map(x => x[1]), c: a.map(x => x[2]) }; };
+  // 12-07 修：Yahoo 会在最后附带一个"实时价"点（时间不在整点，比如 22:35:43）。以前把它当成一根 K 线，导致开盘那根还没走完就被当成已收盘、提前报触发（TSLA 12/7 22:30）。现在去掉这个点，现价单独取 regularMarketPrice
+  const parse = j => { const R = j.chart.result[0], q = R.indicators.quote[0]; const a = R.timestamp.map((t, k) => [t * 1000, q.open[k], q.close[k]]).filter(x => x[1] != null && x[2] != null && x[0] % 1800e3 === 0); return { ts: a.map(x => x[0]), o: a.map(x => x[1]), c: a.map(x => x[2]), px: R.meta && R.meta.regularMarketPrice }; };
+  const etM = t => { const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(t)); return (+p.find(z => z.type === "hour").value % 24) * 60 + +p.find(z => z.type === "minute").value; };
   const hits = [], wait = [], now = Date.now();
   for (let i = 0; i < US_DIP.length; i += 6) await Promise.all(US_DIP.slice(i, i + 6).map(async s => { try {
     if (!S.dipUS.d[s] || now - S.dipUS.d[s].at > 6 * 3600e3) {
@@ -2608,16 +2610,19 @@ async function loadDipUS() {
     }
     const U = S.dipUS.d[s].up, H = parse(await getJSON(`${yh}?s=${s}&i=60m&r=60d`, 15000)), n = H.ts.length;
     if (n < 320) return;
-    const closedN = H.ts[n - 1] + 3600e3 > now ? n - 1 : n, ret = H.c.map((v, k) => k ? v / H.c[k - 1] - 1 : 0);
+    // 收完 = 开始后满 1 小时；15:30 那根（只有半小时）16:00 收盘后就算收完
+    const isClosed = k => H.ts[k] + 3600e3 <= now || (etM(H.ts[k]) >= 930 && H.ts[k] + 1800e3 <= now);
+    let closedN = n; while (closedN > 0 && !isClosed(closedN - 1)) closedN--;
+    const nowPx = H.px || H.c[n - 1], ret = H.c.map((v, k) => k ? v / H.c[k - 1] - 1 : 0);
     const sdAt = k => { const w = ret.slice(k - 300, k), m = w.reduce((a, v) => a + v, 0) / w.length; return Math.sqrt(w.reduce((a, v) => a + (v - m) ** 2, 0) / (w.length - 1)); };
     for (let k = Math.max(301, closedN - 21); k < closedN; k++) {   // 最近约 3 个交易日里的触发
       const upk = U[ek(H.ts[k])]; if (!upk) continue;
       const sd = sdAt(k); if (!(ret[k] <= -4 * sd)) continue;
       const entry = k + 1 < n ? H.o[k + 1] : null, sellK = k + 15, sold = sellK <= closedN;
-      hits.push({ s, t: H.ts[k], r: ret[k], z: -ret[k] / sd, entry, now: H.c[n - 1], sold, exit: sold ? H.c[sellK - 1] : null, sellT: sold ? H.ts[sellK - 1] + 3600e3 : null, left: Math.max(0, sellK - closedN) });
+      hits.push({ s, t: H.ts[k], r: ret[k], z: -ret[k] / sd, entry, now: nowPx, sold, exit: sold ? H.c[sellK - 1] : null, sellT: sold ? H.ts[sellK - 1] + 3600e3 : null, left: Math.max(0, sellK - closedN) });
     }
     const todayUp = U[ek(now)] ?? U["next"];
-    if (todayUp) { const sd = sdAt(closedN); wait.push({ s, last: H.c[closedN - 1], thr: H.c[closedN - 1] * (1 - 4 * sd), now: H.c[n - 1], sd }); }
+    if (todayUp) { const sd = sdAt(closedN); wait.push({ s, last: H.c[closedN - 1], thr: H.c[closedN - 1] * (1 - 4 * sd), now: nowPx, sd, live: closedN < n }); }
   } catch (e) { } }));
   S.dipUS.hits = hits.sort((a, b) => b.t - a.t); S.dipUS.wait = wait.sort((a, b) => a.now / a.thr - b.now / b.thr); S.dipUS.at = Date.now(); S.dipUSBusy = false;
   if (S.tab === "dip") render();
@@ -2628,7 +2633,7 @@ function dipUSSection() {
   const mnl = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const pc = r => r == null ? "—" : `<span style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(2)}%</span>`;
   const rows = U.hits.map(h => `<tr><td><b>${esc(h.s)}</b></td><td>${mnl(h.t)}</td><td class="num">${pc(h.r)}<div class="ad-small">${h.z.toFixed(1)} 倍</div></td><td class="num">${h.entry ? px(h.entry) : "下一根开盘"}</td><td class="num">${h.sold ? px(h.exit) : px(h.now)}</td><td class="num">${h.entry ? pc((h.sold ? h.exit : h.now) / h.entry - 1) : "—"}</td><td>${h.sold ? `已到期（${mnl(h.sellT)}）` : `还要拿约 ${h.left} 根 1 小时（${Math.ceil(h.left / 7)} 个交易日）`}</td></tr>`).join("");
-  const wr = U.wait.slice(0, 10).map(w => `<tr><td><b>${esc(w.s)}</b></td><td class="num">${px(w.now)}</td><td class="num">${px(w.thr)}</td><td class="num">${pc(w.thr / w.now - 1)}</td></tr>`).join("");
+  const wr = U.wait.slice(0, 10).map(w => `<tr><td><b>${esc(w.s)}</b></td><td class="num">${px(w.now)}</td><td class="num">${px(w.thr)}</td><td class="num">${w.live && w.now <= w.thr ? `<b style="color:var(--red)">现价已低于触发价</b><div class="ad-small">这根 1 小时还没收完，等 :30 收盘还在触发价以下才算，下一根开盘买</div>` : pc(w.thr / w.now - 1)}</td></tr>`).join("");
   return `<section class="ad-panel"><h3>美股急跌抄底（观察，不推送）</h3>
     <p class="why">规则：前一天<b>日线向上</b>的股票，某一根 <b>1 小时 K 线跌幅达到平时的 4 倍</b>，下一根开盘买，<b>拿 2 个交易日</b>卖（14 根 1 小时）。回测（45 只，近 2 年）：每笔 +0.48%、胜率 53%，比"随便哪小时买、拿 2 天"多约 0.2 个百分点，前后两段都成立；九成是开盘跳空那一根触发（多半是坏消息砸盘）。<b>拿 1 天没有优势</b>。优势不大、样本只有 2 年，先看不做或很小仓位；期权会被时间价值吃掉，<b>建议用正股</b>。</p>
     <h3>最近 3 个交易日的触发（${U.hits.length}）</h3>
