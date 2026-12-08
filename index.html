@@ -362,6 +362,7 @@ nav button[aria-current="page"] {color:#e5f2ff;background:#1c324c;box-shadow:ins
   <button data-tab="research">⌁ <span>策略研究</span></button>
   <button data-tab="aa">◆ <span>AA 信号</span></button>
   <button data-tab="dip">⤓ <span>急跌抄底</span></button>
+  <button data-tab="copy">⇆ <span>跟单</span></button>
   <button data-tab="ict">◇ <span>ICT 观察</span></button>
   <button data-tab="journal">▤ <span>交易复盘</span></button>
   <button data-tab="msgs">◉ <span>消息中心</span></button>
@@ -1693,7 +1694,7 @@ function overviewPage() {
       <h2>${M.head}</h2>${M.todo.map(x=>`<p class="mk-do">→ ${x}</p>`).join('')}${M.today?`<p class="ad-small">${M.today}下一根 4 小时 K 线 ${nextClose4h()}。</p>`:''}${runsLine()}
       <div class="mk-facts">${M.facts.map(([k,v])=>`<div><label>${k}</label><b>${v}</b></div>`).join('')}</div></div>`;
   const aaHTML=aaDecide();
-  return `${headerHTML('个人量化决策工作台')}${banners()}${S.syncMsg?`<div class="banner">${esc(S.syncMsg)}</div>`:''}${hero}
+  return `${headerHTML('个人量化决策工作台')}${banners()}${S.syncMsg?`<div class="banner">${esc(S.syncMsg)}</div>`:''}${hero}${copyHome()}
     ${adSection('现在做什么','AlgoAlpha 和平台自己的三条线合在一起，每个币只给一个动作；冲突的已按规则去掉')}${!done?`<section class="ad-panel"><div class="ad-placeholder">行情加载完成后显示（${S.progress.done}/${S.progress.total}）</div></section>`:nowDo(T, aaHTML)}
     <details class="ad-fold"${load('foldOpen',0)?' open':''}><summary>账户与系统概况 · 执行纪律<span class="ad-small">${open} / ${S.prefs.maxPos} 笔持仓 · 做空${sh?esc(sh.word):'…'} · 做多${tr?esc(tr.word):'…'}${done&&errs?` · ${errs} 个币数据不全`:''}</span></summary>
       <div class="ad-hero-foot" style="margin:14px 0"><div class="ad-mini"><label>仓位资金设置</label><b>${S.prefs.capital.toLocaleString('en-US')} USDT</b><small>非交易所真实余额</small></div><div class="ad-mini"><label>单笔风险预算</label><b>${S.prefs.risk}%</b><small>实际可能超损（跳空 / 滑点）</small></div><div class="ad-mini"><label>已记录持仓</label><b>${open} / ${S.prefs.maxPos}</b><small>手动记录，非账户同步</small></div><div class="ad-mini"><label>已扫描币种</label><b>${done?scan+' / '+SYMBOLS.length:'—'}</b><small>${done&&errs?errs+' 个币数据不全，不当作确认':'数据齐全'}</small></div></div>
@@ -2922,12 +2923,133 @@ function checkHashSync() {
   catch (e) { S.syncMsg = "同步链接不完整，导入失败。请重新复制。"; }
   history.replaceState(null, "", location.pathname + location.search);
 }
+// ===== 跟单（2026-12-08）：Mac 上的「跟单提醒」程序每 30 秒查一次熬鹰资本带单号的公开下单记录 → Cloudflare 中转 copy-relay → 这里 =====
+// 他隐藏了当前持仓，这里的"他手上的仓位"是用他 60 天的下单记录推算的。推送走 Bark（Mac 程序直接发）。
+const COPY_URL = "https://copy-relay.yangsongjie521.workers.dev/copy";
+async function loadCopy() {
+  try { const j = await getJSON(COPY_URL + "?t=" + Date.now(), 12000); S.copy = j && !j.empty ? j : null; S.copyErr = null; }
+  catch (e) { S.copyErr = "跟单数据暂时没读到（网络慢），30 秒后自动再试。"; }
+  S.copyAt = Date.now(); refreshFutPx();
+  if (S.tab === "copy" || (S.tab === "signals" && !S.view)) render();
+}
+const cpD = d => d === "LONG" ? "多" : "空";
+const cpKey = b => String(b || "").replace(/^1000/, "");
+const cpU = v => { v = Math.abs(v || 0); return v >= 1e4 ? (v / 1e4).toFixed(v >= 1e6 ? 0 : 1) + " 万U" : Math.round(v).toLocaleString("en-US") + " U"; };
+const cpAgo = ms => { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 90 ? Math.round(s) + " 秒前" : s < 5400 ? Math.round(s / 60) + " 分钟前" : s < 172800 ? (s / 3600).toFixed(1) + " 小时前" : Math.round(s / 86400) + " 天前"; };
+const cpBig = b => /^(BTC|ETH|XAU|XAG|BNB|SOL)$/.test(cpKey(b));
+// 现在跟进去，比他的均价差多少：做多时现价高于他 = 在追；做空时现价低于他 = 在追
+function cpChase(p) {
+  const now = (S.aaPx || {})[cpKey(p.base)]; if (!now || !p.avg) return null;
+  const dev = (now - p.avg) / p.avg, chase = p.dir === "LONG" ? dev : -dev;
+  const [ok, warn] = cpBig(p.base) ? [0.003, 0.008] : [0.006, 0.015];
+  const st = chase <= 0 ? { k: "good", w: "可以跟", why: "现价比他的均价还好（他这单暂时浮亏）" }
+    : chase <= ok ? { k: "good", w: "可以跟", why: `离他的价 ${(chase * 100).toFixed(2)}%，还算近` }
+    : chase <= warn ? { k: "warn", w: "挂单等", why: `已经跑了 ${(chase * 100).toFixed(2)}%，挂限价单等回到 ${px(p.avg * (1 + (p.dir === "LONG" ? ok : -ok)))} 附近再进` }
+    : { k: "bad", w: "别追", why: `已经跑了 ${(chase * 100).toFixed(2)}%，追进去赚的空间小、止损远，等他下一次` };
+  return { now, chase, ...st };
+}
+function cpMonitor(c) {
+  const m = (c && c.monitor) || {}, up = c && c.updatedAt || 0, okAt = m.lastOkAt || 0;
+  const online = Date.now() - up < 12 * 60e3 && !m.lastErr && Date.now() - okAt < 12 * 60e3;
+  const dl = (m.delays || []).filter(x => x != null), avg = dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null;
+  return { online, okAt, err: m.lastErr, avgDelay: avg, nDelay: dl.length, why: !up ? "还没收到过数据" : m.lastErr ? `Mac 程序连币安出错：${m.lastErr}` : `Mac 上的跟单程序最后一次上报是 ${cpAgo(up)}（电脑睡眠、关机或断网）` };
+}
+const cpBin = b => `https://www.binance.com/zh-CN/futures/${esc(b)}USDT`;
+function cpPosCard(p, c, compact) {
+  const ch = cpChase(p), last = (c.actions || []).find(a => a.symbol === p.symbol && a.dir === p.dir);
+  return `<div class="cp-card cp-${ch ? ch.k : "na"}">
+    <div class="cp-top"><b>${esc(p.base)} ${cpD(p.dir)}</b><span class="cp-st">${ch ? ch.w : "等现价"}</span><span class="ad-small">${md(p.openedAt)} 开 · ${cpAgo(p.openedAt)}</span></div>
+    <div class="cp-grid"><div><label>他的均价</label><b class="num">${px(p.avg)}</b></div><div><label>现价</label><b class="num">${ch ? px(ch.now) : "—"}</b></div><div><label>离他的价</label><b class="num">${ch ? (ch.chase > 0 ? "+" : "") + (ch.chase * 100).toFixed(2) + "%" : "—"}</b></div><div><label>他的仓位</label><b class="num">≈ ${cpU(p.notional)}</b></div></div>
+    ${ch ? `<p class="cp-why">→ ${ch.why}</p>` : ""}
+    ${!compact && last ? `<p class="ad-small">最近一次：${md(last.t0)} ${last.kind} ${px(last.avg)}，${last.n} 笔${last.delaySec != null ? `，提醒晚了 ${last.delaySec} 秒` : ""}</p>` : ""}
+    <div class="srow"><a class="aa-go" href="${cpBin(p.base)}" target="_blank" rel="noopener">去币安开${cpD(p.dir)} ${esc(p.base)}USDT ›</a>${compact ? `<button class="link" data-tab="copy">看跟单页 ›</button>` : ""}</div>
+    ${compact ? "" : `<p class="ad-small">他平仓或减仓会推送，你跟着走。杠杆别学他（10–20 倍），自己挂一张保护止损防插针。</p>`}</div>`;
+}
+const CP_CSS = `<style>.cp-card{border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:12px 14px;margin:0 0 10px;background:var(--sunk)}.cp-card.cp-good{border-left-color:var(--green)}.cp-card.cp-warn{border-left-color:#e0a030}.cp-card.cp-bad{border-left-color:var(--red)}
+.cp-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}.cp-top b{font-size:17px}.cp-st{font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--line)}.cp-good .cp-st{background:var(--green);color:var(--bg)}.cp-warn .cp-st{background:#e0a030;color:var(--bg)}.cp-bad .cp-st{background:var(--red);color:var(--bg)}
+.cp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.cp-grid label{display:block;font-size:11px;color:var(--muted)}.cp-grid b{font-size:15px}.cp-why{margin:8px 0 4px;font-size:13px}
+.cp-act{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.cp-act:last-child{border-bottom:0}.cp-k{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;border:1px solid var(--accent);color:var(--accent)}.cp-k.cl{border-color:var(--muted);color:var(--muted)}.cp-k.new{background:var(--accent);color:var(--bg)}
+.cp-mon{font-size:13px;padding:8px 12px;border-radius:8px;margin:0 0 12px;border:1px solid var(--line)}.cp-mon.off{border-color:var(--red);color:var(--red)}.cp-mon.on b{color:var(--green)}
+@media(max-width:760px){.cp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>`;
+function cpMonLine(c) {
+  const m = cpMonitor(c);
+  return m.online ? `<div class="cp-mon on"><b>● 监控在线</b> · Mac 程序 ${cpAgo(m.okAt)}查过 · 每 ${(c.monitor || {}).pollSec || 30} 秒一次${m.avgDelay != null ? ` · 最近 ${m.nDelay} 次提醒平均晚 ${m.avgDelay} 秒（含币安公开记录本身的延迟）` : " · 延迟等第一次新单后统计"}</div>`
+    : `<div class="cp-mon off"><b>● 监控离线</b> · ${esc(m.why)}。这段时间他下单你收不到提醒。</div>`;
+}
+// 12-08 改版：他每下一单 = 一张提醒卡片，卡片直接说"跟 / 加 / 减多少 / 全部平"。
+// 只给装好提醒之后实时抓到的单子出卡片（seenAt 有值）；之前的历史动作折叠起来，不用跟。
+const cpDoneGet = () => { try { return JSON.parse(localStorage.getItem("desk:cpDone") || "[]"); } catch (e) { return []; } };
+const cpDoneAdd = id => { try { const a = cpDoneGet(); if (!a.includes(id)) a.push(id); localStorage.setItem("desk:cpDone", JSON.stringify(a.slice(-200))); } catch (e) {} };
+document.addEventListener("click", e => { const b = e.target.closest("[data-cpdone]"); if (!b) return; cpDoneAdd(b.dataset.cpdone); render(); });
+// 给每张卡片判断：现在还要不要处理
+function cpSignals(c) {
+  const acts = (c.actions || []).filter(a => a.seenAt != null);   // 新的在前
+  const pos = c.positions || [], done = cpDoneGet();
+  return acts.map((a, i) => {
+    const later = acts.slice(0, i).filter(b => b.symbol === a.symbol && b.dir === a.dir);   // 这张之后同一个仓位的动作
+    const open = pos.find(p => p.symbol === a.symbol && p.dir === a.dir);
+    let live = true, why = "";
+    if (a.kind === "开仓" || a.kind === "加仓") {
+      if (!open || later.some(b => b.kind === "平仓")) { live = false; why = "他之后已经平仓了，不用再跟"; }
+    } else if (later.length) { live = false; why = `之后还有新动作（${later[later.length - 1].kind}），看新的那张`; }
+    else if (a.kind === "平仓" && Date.now() - a.t1 > 12 * 3600e3) { live = false; why = "超过 12 小时，自动收起"; }
+    return { a, live, why, done: done.includes(a.id), open };
+  });
+}
+function cpSigCard(s, compact) {
+  const a = s.a, side = a.dir === "LONG" ? "多" : "空", B = esc(a.base);
+  const isOpen = a.kind === "开仓" || a.kind === "加仓";
+  const ref = isOpen ? { base: a.base, dir: a.dir, avg: a.kind === "加仓" && s.open ? s.open.avg : a.avg } : null;
+  const ch = isOpen && s.live ? cpChase(ref) : null;
+  const frac = a.kind === "减仓" ? a.qty / Math.max(a.qty + (a.posQty || 0), 1e-12) : 1;
+  let cls, big, sub;
+  if (a.kind === "开仓") { cls = ch ? ch.k : "na"; big = `跟单：开${side} ${B}`; sub = ch ? `${ch.w} · ${ch.why}` : "等现价…"; }
+  else if (a.kind === "加仓") { cls = ch ? ch.k : "na"; big = `他加仓 ${B} ${side}单`; sub = `已经跟了的：可以按比例加。没跟的：${ch ? ch.w + "（" + ch.why + "）" : "等现价…"}`; }
+  else if (a.kind === "减仓") { cls = "warn"; big = `减仓：${B} ${side}单卖掉约 ${Math.round(frac * 100)}%`; sub = `他减了约 ${Math.round(frac * 100)}%，还剩 ${(+a.posQty).toLocaleString("en-US")} ${B}；这次实现 ${a.pnl >= 0 ? "+" : ""}${Math.round(a.pnl || 0).toLocaleString("en-US")} U`; }
+  else { cls = "bad"; big = `全部平仓：${B} ${side}单${a.dir === "LONG" ? "卖出" : "买回"}`; sub = `他已经清仓，这一单 ${a.pnl >= 0 ? "赚" : "亏"} ${Math.abs(Math.round(a.pnl || 0)).toLocaleString("en-US")} U。你跟着的也走。`; }
+  const dim = !s.live || s.done;
+  const tag = !s.live ? `<span class="cp-st">已过期</span>` : s.done ? `<span class="cp-st">已处理</span>` : `<span class="cp-st">${a.kind === "开仓" ? (ch ? ch.w : "跟单") : a.kind === "加仓" ? "可加" : a.kind === "减仓" ? "减一部分" : "马上平"}</span>`;
+  const now = (S.aaPx || {})[cpKey(a.base)], mv = now && a.avg ? (now - a.avg) / a.avg : null;
+  return `<div class="cp-card cp-${dim ? "na" : cls}${dim ? " cp-dim" : ""}">
+    <div class="cp-top"><b>${big}</b>${tag}<span class="ad-small">${md(a.t0)}${a.delaySec != null ? ` · 提醒晚 ${a.delaySec} 秒` : ""} · ${cpAgo(a.t0)}</span></div>
+    <p class="cp-why">${dim ? "→ " + esc(s.live ? "你已经标记处理过了" : s.why) : "→ " + sub}</p>
+    ${compact && dim ? "" : `<div class="cp-grid"><div><label>他这次成交价</label><b class="num">${px(a.avg)}</b></div><div><label>现价</label><b class="num">${now ? px(now) : "—"}</b></div><div><label>之后走了</label><b class="num">${mv == null ? "—" : (mv > 0 ? "+" : "") + (mv * 100).toFixed(2) + "%"}</b></div><div><label>他这次${isOpen ? "投入" : "卖出"}</label><b class="num">≈ ${cpU(a.notional)}</b></div></div>`}
+    ${dim ? "" : `<div class="srow"><a class="aa-go" href="${cpBin(a.base)}" target="_blank" rel="noopener">去币安${a.kind === "开仓" || a.kind === "加仓" ? "开" + side : a.kind === "减仓" ? "减仓" : "平仓"} ${B}USDT ›</a><button class="link" data-cpdone="${esc(a.id)}">我处理好了 ✓</button>${compact ? `<button class="link" data-tab="copy">看跟单页 ›</button>` : ""}</div>`}
+    ${!dim && isOpen && !compact ? `<p class="ad-small">仓位用你自己的规则，别学他 10–20 倍杠杆；挂一张保护止损防插针。他减仓 / 平仓会再推一张卡片。</p>` : ""}</div>`;
+}
+const CP_CSS2 = `<style>.cp-dim{opacity:.55}.cp-dim .cp-top b{font-size:15px}.cp-hist summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}</style>`;
+// 首页：只放还要处理的卡片（实时抓到、没过期、没点"处理好了"），没有就不出现
+function copyHome() {
+  const c = S.copy; if (!c) return "";
+  const todo = cpSignals(c).filter(s => s.live && !s.done);
+  if (!todo.length) return "";
+  return `${CP_CSS}${CP_CSS2}${adSection("跟单 · " + esc((c.lead || {}).name || "熬鹰资本"), "他下单就推送到手机；处理完点「我处理好了」，卡片就从首页收起")}<section class="ad-panel">${cpMonLine(c)}${todo.map(s => cpSigCard(s, true)).join("")}</section>`;
+}
+function copyPage() {
+  const c = S.copy;
+  const head = `${headerHTML("跟单 · 熬鹰资本")}${CP_CSS}${CP_CSS2}`;
+  if (!c) return `${head}<section class="ad-panel">${S.copyErr ? esc(S.copyErr) : S.copyAt ? "还没收到 Mac 跟单程序的数据：确认 Mac 上已经装好「跟单提醒」并且开着。" : "正在读取…"}</section>`;
+  const pos = c.positions || [], acts = c.actions || [], perf = c.perf || {};
+  const sig = cpSignals(c), todo = sig.filter(s => s.live && !s.done), rest = sig.filter(s => !(s.live && !s.done));
+  const old = acts.filter(a => a.seenAt == null);
+  const actRow = a => { const cl = a.kind === "平仓" || a.kind === "减仓";
+    return `<div class="cp-act"><span class="ad-small num" style="min-width:92px">${md(a.t0)}</span><span class="cp-k ${cl ? "cl" : ""}">${a.kind}</span><b>${esc(a.base)} ${cpD(a.dir)}</b><span class="num">${px(a.avg)}</span><span class="ad-small">${a.n} 笔 · ≈ ${cpU(a.notional)}</span>${a.pnl != null ? `<span class="num ${a.pnl >= 0 ? "up" : "down"}">${a.pnl >= 0 ? "+" : ""}${Math.round(a.pnl).toLocaleString("en-US")} U</span>` : ""}</div>`; };
+  const pr = (k, v) => v ? `<tr><td>${k}</td><td class="num ${v.roi >= 0 ? "up" : "down"}">${v.roi >= 0 ? "+" : ""}${(+v.roi).toFixed(1)}%</td><td class="num ${v.copierPnl >= 0 ? "up" : "down"}">${v.copierPnl >= 0 ? "+" : "−"}${cpU(v.copierPnl)}</td><td class="num">${(+v.mdd).toFixed(1)}%</td><td class="num">${(+v.winRate).toFixed(0)}%（${v.winOrders}/${v.totalOrder}）</td></tr>` : "";
+  return `${head}${cpMonLine(c)}
+    ${adSection("要处理的", "他每下一单就出一张卡片：开仓 → 跟不跟；加仓 → 加不加；减仓 → 卖多少；平仓 → 全部走")}<section class="ad-panel">${todo.length ? todo.map(s => cpSigCard(s, false)).join("") : `<p>现在没有要处理的。${pos.length ? "" : "他手上也没有仓位，"}下次他下单会推送到手机，这里同时出卡片。</p>`}</section>
+    ${(() => { const ps = pos.filter(p => !todo.some(t => (t.a.kind === "开仓" || t.a.kind === "加仓") && t.a.symbol === p.symbol && t.a.dir === p.dir)); return ps.length ? `${adSection("他手上的仓位", "由下单记录推算（他在币安隐藏了持仓）；现价每 20 秒更新")}<section class="ad-panel">${ps.map(p => cpPosCard(p, c, false)).join("")}</section>` : ""; })()}
+    ${rest.length ? `${adSection("今天起的提醒记录", "已过期或你已处理的卡片")}<section class="ad-panel">${rest.map(s => cpSigCard(s, true)).join("")}</section>` : ""}
+    <section class="ad-panel cp-hist"><details><summary>装提醒之前的动作（${old.length} 条，只作参考，不用跟）</summary>${old.slice(0, 30).map(actRow).join("")}</details></section>
+    ${adSection("带单战绩", "币安公开数据，每 30 分钟更新；跟单者盈亏比他自己的收益率更有参考价值")}<section class="ad-panel"><div class="ad-table-scroll"><table class="ad-table"><thead><tr><th>周期</th><th>他的收益率</th><th>跟单者整体</th><th>最大回撤</th><th>胜率</th></tr></thead><tbody>${pr("7 天", perf["7D"])}${pr("30 天", perf["30D"])}${pr("90 天", perf["90D"])}</tbody></table></div>
+      <p class="why">先看清楚：他自己的带单简介写着"超高杠杆，不建议跟"，最近杠杆 10–20 倍；半年里最大回撤到过 68%；官方跟单名额已满（1000/1000），所以只能看提醒手动跟。11-30 他说带单号随时会停。提醒比他下单晚 1～2 分钟（币安公开记录本身就慢）。建议先小仓位跟一两周，再决定加不加。</p>
+      <p class="ad-small"><a href="${esc((c.lead || {}).url || "#")}" target="_blank" rel="noopener">币安带单页 ↗</a> · 数据 ${cpAgo(c.updatedAt)}更新</p></section>`;
+}
 function render() {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", b.dataset.tab === S.tab ? "page" : "false"));
   const app = document.getElementById("app");
   const ae = document.activeElement;
   if (app.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return;
-  app.innerHTML = S.tab === "research" ? researchPage() : S.tab === "qxlab" ? qxLabPage() : S.tab === "aa" ? aaPage() : S.tab === "ict" ? ictPage() : S.tab === "dip" ? dipPage() : S.tab === "journal" ? journalPage() : S.tab === "settings" ? settingsPage() : S.tab === "msgs" ? msgsPage() : S.view ? detailPage(S.view) : overviewPage();
+  app.innerHTML = S.tab === "research" ? researchPage() : S.tab === "qxlab" ? qxLabPage() : S.tab === "aa" ? aaPage() : S.tab === "ict" ? ictPage() : S.tab === "dip" ? dipPage() : S.tab === "copy" ? copyPage() : S.tab === "journal" ? journalPage() : S.tab === "settings" ? settingsPage() : S.tab === "msgs" ? msgsPage() : S.view ? detailPage(S.view) : overviewPage();
   if (S.tab === "signals" && S.view) { ensureData(S.view); mountChart(S.view); }
   updateBadge();
 }
@@ -2940,7 +3062,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.tab) { S.tab = d.tab; S.view = null; save("tab", S.tab); if (S.tab === "aa") loadAA(); if (S.tab === "ict") loadICT(); if (S.tab === "dip") { loadDip(); loadDipUS(); } if (S.tab === "msgs") { openMsgs(true); loadAlerts().then(() => { if (S.tab === "msgs") { openMsgs(); render(); } }); } render(); window.scrollTo(0, 0); }
+  if (d.tab) { S.tab = d.tab; S.view = null; save("tab", S.tab); if (S.tab === "aa") loadAA(); if (S.tab === "ict") loadICT(); if (S.tab === "dip") { loadDip(); loadDipUS(); } if (S.tab === "copy") loadCopy(); if (S.tab === "msgs") { openMsgs(true); loadAlerts().then(() => { if (S.tab === "msgs") { openMsgs(); render(); } }); } render(); window.scrollTo(0, 0); }
   else if (d.coin) { S.tab = "signals"; save("tab", S.tab); S.view = d.coin; render(); window.scrollTo(0, 0); }
   else if (d.more) { S.moreOpen = !S.moreOpen; render(); }
   else if (d.watchAdd) {
@@ -3030,6 +3152,7 @@ async function boot() {
     await new Promise(r => setTimeout(r, 30000));
   }
   loadAlerts(); setInterval(loadAlerts, 120000);
+  loadCopy(); setInterval(loadCopy, 30000);
   loadRuns(); setInterval(loadRuns, 600000);
   loadFunding(); setInterval(loadFunding, 30 * 60000);
   await loadPool(); await refreshTicker();
