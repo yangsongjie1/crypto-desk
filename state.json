@@ -117,16 +117,22 @@
   "NEAR|qxe|1796443200000|平多",
   "PEPE|qxe|1796572800000|开多",
   "AAVE|qxe|1796731200000|开多",
-  "HYPE|qxe|1796832000000|开多"
+  "HYPE|qxe|1796832000000|开多",
+  "BTC|swing|1796832000000|开空",
+  "BTC|swing|1796832000000|skip",
+  "ETH|swing|1796832000000|开空",
+  "ETH|swing|1796832000000|skip",
+  "XRP|swing|1796832000000|开空",
+  "XRP|swing|1796832000000|skip"
  ],
  "swing": {
   "BTC": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "ETH": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "SOL": {
    "dir": -1,
@@ -138,7 +144,7 @@
   },
   "XRP": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "DOGE": {
    "dir": -1,
