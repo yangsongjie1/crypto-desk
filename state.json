@@ -128,11 +128,11 @@
  "swing": {
   "BTC": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "ETH": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "SOL": {
    "dir": -1,
@@ -144,7 +144,7 @@
   },
   "XRP": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "DOGE": {
    "dir": -1,
@@ -228,8 +228,7 @@
   "OGN",
   "SEI",
   "HYPE",
-  "OPENAI",
-  "PIEVERSE"
+  "OPENAI"
  ],
  "carry": {
   "BTC": false,
@@ -312,7 +311,7 @@
   1796856372562,
   1796859978363
  ],
- "digestDay": "2026-12-09",
+ "digestDay": "2026-12-10",
  "v8": 1,
  "qsInit": 1,
  "v9": 1,
@@ -366,7 +365,7 @@
  },
  "v14": 1,
  "trendPool": {
-  "day": "2026-12-09",
+  "day": "2026-12-10",
   "v": 2,
   "coins": [
    "BTC",
@@ -387,30 +386,30 @@
    "ADA",
    "BCH",
    "WLD",
-   "PIEVERSE",
-   "AVAX"
+   "AVAX",
+   "XLM"
   ],
   "vol": {
-   "BTC": 174709,
-   "ETH": 140474,
-   "ZEC": 10531,
-   "SOL": 9772,
-   "DOGE": 5375,
-   "XRP": 4355,
-   "HYPE": 2376,
-   "LTC": 1504,
-   "NEAR": 1319,
-   "PEPE": 1298,
-   "BNB": 1133,
-   "SUI": 1038,
-   "UNI": 978,
-   "LINK": 785,
-   "OPENAI": 737,
-   "ADA": 647,
-   "BCH": 597,
-   "WLD": 567,
-   "PIEVERSE": 536,
-   "AVAX": 524
+   "BTC": 172341,
+   "ETH": 138508,
+   "ZEC": 11189,
+   "SOL": 9707,
+   "DOGE": 5480,
+   "XRP": 4649,
+   "HYPE": 2540,
+   "LTC": 1539,
+   "NEAR": 1490,
+   "PEPE": 1363,
+   "BNB": 1222,
+   "SUI": 1119,
+   "UNI": 1028,
+   "LINK": 869,
+   "OPENAI": 713,
+   "ADA": 654,
+   "BCH": 645,
+   "WLD": 598,
+   "AVAX": 553,
+   "XLM": 545
   },
   "held": []
  },
