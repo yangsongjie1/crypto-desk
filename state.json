@@ -123,7 +123,8 @@
   "ETH|swing|1796832000000|开空",
   "ETH|swing|1796832000000|skip",
   "XRP|swing|1796832000000|开空",
-  "XRP|swing|1796832000000|skip"
+  "XRP|swing|1796832000000|skip",
+  "HYPE|qxe|1796961600000|平多"
  ],
  "swing": {
   "BTC": {
