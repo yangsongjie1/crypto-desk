@@ -3103,76 +3103,101 @@ async function loadAnt() {
   } catch (e) { S.antErr = "读取失败（" + e.message + "），30 秒后自动再试"; S.antAt = Date.now(); }
   S.antBusy = false; if (S.tab === "ant") render();
 }
-function antTrades() {
-  const L = (S.ant || []).filter(x => x.side && x.px), K = S.antK || [], T = [];
+const ANT_EARLY = 45;   // 12-12 02:1x 使用者选：▲ 走满 45 分钟还没出 ▼ 就提前空（回测试了 12 个门槛，45 分钟最好，有挑选偏差；实盘同时记旧规则对照）
+// 连续同向信号只留每段第一条
+function antSeq() { const L0 = (S.ant || []).filter(x => x.side && x.px); return L0.filter((x, i) => i === 0 || L0[i - 1].side !== x.side); }
+// D = 提前空的分钟数；D 为 0 就是旧规则（只在 ▼ 空）。一段只做一笔：▲ 满 D 分钟提前空了，后面那个 ▼ 不再另开，拿到 ▼ 之后的 ▲ 才平
+function antTrades(D = ANT_EARLY, n = null) {
+  const L = antSeq(), K = S.antK || [], T = [], KM = new Map(K.map(k => [k[0], k]));
+  const scan = (from, x, tp) => { for (const k of K) { if (k[0] < from) continue; if (x && k[0] >= Math.floor(x.t / 60e3) * 60e3) break; if (k[2] <= tp) return k[0] + 60e3; } return null; };
   for (let i = 0; i < L.length; i++) {
-    if (L[i].side > 0 || (i > 0 && L[i - 1].side < 0)) continue;   // 只从 ▼ 开空；连续两个 ▼ 算同一单
-    const e = L[i], x = L.slice(i + 1).find(y => y.side > 0) || null, tp = e.px * (1 - ANT_TP), b0 = Math.floor(e.t / 60e3) * 60e3;
-    let hitT = null;
-    for (const k of K) { if (k[0] < b0) continue; if (x && k[0] >= Math.floor(x.t / 60e3) * 60e3) break; if (k[2] <= tp) { hitT = k[0] + 60e3; break; } }
-    T.push({ e, x, tp, hitT, gross: hitT ? ANT_TP : x ? -(x.px / e.px - 1) : null });
+    const s = L[i], nx = L[i + 1] || null;
+    if (s.side > 0) {
+      if (!D) continue;
+      const te = s.t + D * 60e3; if ((nx ? nx.t : Date.now()) < te) continue;
+      const kb = KM.get(Math.floor(te / 60e3) * 60e3 - 60e3), epx = kb ? kb[3] : (!nx ? n : null); if (!epx) continue;
+      const x = nx ? L[i + 2] || null : null, tp = epx * (1 - ANT_TP), hitT = scan(Math.floor(te / 60e3) * 60e3, x, tp);
+      T.push({ e: { t: te, px: epx, early: true, up: s }, x, tp, hitT, held: nx, gross: hitT ? ANT_TP : x ? -(x.px / epx - 1) : null });
+      if (nx) i++;
+    } else {
+      const x = nx, tp = s.px * (1 - ANT_TP), hitT = scan(Math.floor(s.t / 60e3) * 60e3, x, tp);
+      T.push({ e: s, x, tp, hitT, gross: hitT ? ANT_TP : x ? -(x.px / s.px - 1) : null });
+    }
   }
   return T;
 }
-// 12-12：ANT 卡片——现在是什么信号、该做什么、离止盈多远、这一段信号走了多久（使用者看手机图上 +▲ 已经 32 分钟，希望页面直接告诉他"现在该卖/该空"）
+// 12-12：ANT 卡片——现在是什么信号、该做什么、离止盈多远、这一段信号走了多久
 function antCard(T, L, n) {
   const tm = t => new Date(t).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   const pc = r => r == null ? "—" : `<span style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(2)}%</span>`;
-  const last = L[L.length - 1];
+  const Q = antSeq(), last = Q[Q.length - 1];
   if (!last) return `<article class="aa-card ant-card"><header><div><b class="aa-coin">ANT</b><span class="aa-tag">1 分钟</span></div></header><div class="c2-verdict wait">⏳ 还没收到信号：第一条到了这里会自动出现，Bark 也会推。</div></article>`;
-  const mins = Math.max(0, (Date.now() - last.t) / 60e3);
-  // 平均每段多久：用记录里相邻两条信号的间隔；记录太少时用回测的 51 分钟（币安 1 分钟，11.6 天 327 段）
+  const mins = Math.max(0, (Date.now() - last.t) / 60e3), up = last.side > 0, eAt = last.t + ANT_EARLY * 60e3;
+  // ▼ 段：和平均每段时长比（记录里相邻信号间隔；太少时用回测的 51 分钟）；▲ 段：和 45 分钟比
   const gaps = []; for (let i = 1; i < L.length; i++) gaps.push((L[i].t - L[i - 1].t) / 60e3);
   const avgM = gaps.length >= 10 ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 51;
-  const durBar = `<div class="ant-dur"><div class="aa-row"><span>这一段${last.side < 0 ? "下跌" : "上涨"}信号已经 <b>${Math.round(mins)} 分钟</b></span><span>平均一段约 ${Math.round(avgM)} 分钟</span></div><div class="aa-bar"><b class="aa-fill ${last.side < 0 ? "down" : "up"}" style="left:0;width:${Math.min(100, mins / avgM * 100)}%"></b></div></div>`;
+  const durBar = up
+    ? `<div class="ant-dur"><div class="aa-row"><span>这一段上涨信号已经 <b>${Math.round(mins)} 分钟</b></span><span>${mins >= ANT_EARLY ? `已满 ${ANT_EARLY} 分钟` : `满 ${ANT_EARLY} 分钟（${tm(eAt)}）就提前空`}</span></div><div class="aa-bar"><b class="aa-fill up" style="left:0;width:${Math.min(100, mins / ANT_EARLY * 100)}%"></b></div></div>`
+    : `<div class="ant-dur"><div class="aa-row"><span>这一段下跌信号已经 <b>${Math.round(mins)} 分钟</b></span><span>平均一段约 ${Math.round(avgM)} 分钟</span></div><div class="aa-bar"><b class="aa-fill down" style="left:0;width:${Math.min(100, mins / avgM * 100)}%"></b></div></div>`;
   const open = T.length && !T[T.length - 1].x ? T[T.length - 1] : null;
-  if (last.side > 0 || !open) {
-    return `<article class="aa-card up ant-card"><header><div><b class="aa-coin">ANT</b><span class="aa-tag up">▲ 翻多中</span><span class="aa-tag">1 分钟</span></div><div class="aa-r">${n ? px(n) : "—"}<div class="ad-small" style="font-weight:400">现价</div></div></header>
-      <div class="c2-verdict no">❌ 现在不空：${tm(last.t)} 出了 ▲${last.px ? `（${px(last.px)}）` : ""}。手上还有 ANT 短线空单就市价平掉、撤掉止盈单；不开多，等下一个 ▼。</div>
-      ${durBar}<footer><span class="aa-muted">下一个 ▼ 出来时 Bark 会推"ANT 1分钟 ▼ 做空"，这张卡也会马上变。</span></footer></article>`;
+  if (!open) {
+    return `<article class="aa-card ${up ? "up" : ""} ant-card"><header><div><b class="aa-coin">ANT</b><span class="aa-tag ${up ? "up" : ""}">${up ? "▲ 翻多中" : "等信号"}</span><span class="aa-tag">1 分钟</span></div><div class="aa-r">${n ? px(n) : "—"}<div class="ad-small" style="font-weight:400">现价</div></div></header>
+      <div class="c2-verdict no">❌ 现在不空：${tm(last.t)} 出了 ${up ? "▲" : "▼"}${last.px ? `（${px(last.px)}）` : ""}。${up ? `手上还有 ANT 短线空单就市价平掉、撤掉止盈单；不开多。<br>接下来：<b>${tm(eAt)} 之前出 ▼</b> → ▼ 一出来马上空；<b>到 ${tm(eAt)} 还没出 ▼</b> → 那时提前空（还差 ${Math.max(0, Math.ceil(ANT_EARLY - mins))} 分钟）。` : "等下一个信号。"}</div>
+      ${durBar}<footer><span class="aa-muted">两种情况 Bark 都会推：▼ 出来推"ANT 1分钟 ▼ 做空"；▲ 满 ${ANT_EARLY} 分钟推"ANT ▲ 满 ${ANT_EARLY} 分钟 提前空"。</span></footer></article>`;
   }
-  const e = open.e, got = open.hitT, r = n ? -(n / e.px - 1) : null, prog = r == null ? 0 : Math.max(0, Math.min(1, r / ANT_TP)), fresh = mins <= 2;
-  const verdict = got ? `<div class="c2-verdict wait">✅ 这一单 ${tm(got)} 已经到止盈 ${px(open.tp)}，赚了 0.3%。等 ▲ 出来；没进的别追，等下一个 ▼。</div>`
-    : fresh ? `<div class="c2-verdict go">✅ 可以空：${tm(e.t)} 刚出 ▼（${Math.round(mins)} 分钟前），按现价空，马上挂止盈限价单 ${px(open.tp)}。</div>`
-    : `<div class="c2-verdict wait">⏳ 空了的拿着：等止盈 ${px(open.tp)} 成交或出 ▲ 就平。没空的别追（▼ 已经出来 ${Math.round(mins)} 分钟，超过 2 分钟）。</div>`;
-  return `<article class="aa-card down ant-card"><header><div><b class="aa-coin">ANT</b><span class="aa-tag down">▼ 做空中</span><span class="aa-tag">1 分钟</span></div><div class="aa-r">${pc(got ? ANT_TP : r)}<div class="ad-small" style="font-weight:400">进场到现在</div></div></header>
+  const e = open.e, got = open.hitT, r = n ? -(n / e.px - 1) : null, prog = r == null ? 0 : Math.max(0, Math.min(1, r / ANT_TP)), since = Math.max(0, (Date.now() - e.t) / 60e3), fresh = since <= 2;
+  let tag, verdict;
+  if (e.early) {
+    tag = up ? `▲ 满 ${ANT_EARLY} 分钟 · 提前空` : "▼ 已出 · 继续拿";
+    verdict = got ? `<div class="c2-verdict wait">✅ 这一单 ${tm(got)} 已经到止盈 ${px(open.tp)}，赚了 0.3%。这一段不再开空${up ? "（之后出 ▼ 也不空）" : ""}，等下一个 ▲ 出来后重新算。</div>`
+      : up ? (fresh ? `<div class="c2-verdict go">✅ 可以空：▲ 从 ${tm(e.up.t)} 到现在已经走满 ${ANT_EARLY} 分钟，还没出 ▼。按现价空，马上挂止盈限价单 ${px(open.tp)}。</div>`
+        : `<div class="c2-verdict wait">⏳ 空了的拿着：等止盈 ${px(open.tp)} 成交。接下来出 ▼ <b>不加仓</b>、继续拿；出了 ▼ 之后再出 ▲ 才平。没空的别追（满 ${ANT_EARLY} 分钟已经过了 ${Math.round(since)} 分钟，超过 2 分钟）。</div>`)
+      : `<div class="c2-verdict wait">⏳ ${tm(open.held.t)} 出了 ▼：${tm(e.t)} 提前空的<b>继续拿着、不加仓</b>，等止盈 ${px(open.tp)} 成交或下一个 ▲ 就平。没空的这一段不做，等下一轮。</div>`;
+  } else {
+    tag = "▼ 做空中";
+    verdict = got ? `<div class="c2-verdict wait">✅ 这一单 ${tm(got)} 已经到止盈 ${px(open.tp)}，赚了 0.3%。等 ▲ 出来；没进的别追，等下一轮。</div>`
+      : fresh ? `<div class="c2-verdict go">✅ 可以空：${tm(e.t)} 刚出 ▼（${Math.round(since)} 分钟前），按现价空，马上挂止盈限价单 ${px(open.tp)}。</div>`
+      : `<div class="c2-verdict wait">⏳ 空了的拿着：等止盈 ${px(open.tp)} 成交或出 ▲ 就平。没空的别追（▼ 已经出来 ${Math.round(since)} 分钟，超过 2 分钟）。</div>`;
+  }
+  return `<article class="aa-card down ant-card"><header><div><b class="aa-coin">ANT</b><span class="aa-tag down">${tag}</span><span class="aa-tag">1 分钟</span></div><div class="aa-r">${pc(got ? ANT_TP : r)}<div class="ad-small" style="font-weight:400">进场到现在</div></div></header>
     ${verdict}
-    <div class="aa-row"><span>进场 <b>${px(e.px)}</b> · ${tm(e.t)}</span><span>现价 <b>${n ? px(n) : "—"}</b></span></div>
+    <div class="aa-row"><span>进场 <b>${px(e.px)}</b> · ${tm(e.t)}${e.early ? `（▲ 满 ${ANT_EARLY} 分钟提前空）` : ""}</span><span>现价 <b>${n ? px(n) : "—"}</b></span></div>
     <div class="ant-tp"><div class="aa-row"><span>离止盈 <b>${px(open.tp)}</b>（−0.3%）</span><span>${got ? "✓ 已到" : `已走 ${Math.round(prog * 100)}%`}</span></div><div class="aa-bar"><b class="aa-fill ${got || r >= 0 ? "up" : "down"}" style="left:0;width:${got ? 100 : Math.round(prog * 100)}%"></b></div></div>
-    ${durBar}<footer><span class="aa-muted">出 ▲ 就市价平（没到止盈的话），撤掉止盈单，不开多。</span></footer></article>`;
+    ${durBar}<footer><span class="aa-muted">${e.early && up ? "出 ▼ 不加仓；▼ 之后再出 ▲ 才市价平（没到止盈的话），撤掉止盈单，不开多。" : "出 ▲ 就市价平（没到止盈的话），撤掉止盈单，不开多。"}</span></footer></article>`;
 }
 function antPage() {
   if (!S.ant && !S.antBusy) setTimeout(loadAnt, 0);
   else if (!S.antBusy && Date.now() - (S.antAt || 0) > 30000) setTimeout(loadAnt, 0);   // 停在这页时每 30 秒刷新
   const tm = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const pc = (r, d = 2) => r == null ? "—" : `<span style="color:var(${r >= 0 ? "--green" : "--red"})">${r >= 0 ? "+" : ""}${(r * 100).toFixed(d)}%</span>`;
-  const T = antTrades(), L = (S.ant || []).filter(x => x.side), last = L[L.length - 1];
   const n = (S.aaPx && S.aaPx.ANT) || (S.antK && S.antK.length ? S.antK[S.antK.length - 1][3] : null);
+  const T = antTrades(ANT_EARLY, n), T0 = antTrades(0, n), L = (S.ant || []).filter(x => x.side), Q = antSeq(), last = Q[Q.length - 1];
   const open = T.length && !T[T.length - 1].x ? T[T.length - 1] : null;
   let st;
   if (!S.ant) st = ["wait", "⏳ 正在读取 ANT 1 分钟信号…", ""];
   else if (!L.length) st = ["wait", "⏳ 还没收到 ANT 1 分钟信号", "警报 12-12 01:3x 刚建好（TradingView「AlgoAlpha ANT 1m 短线」，币安 ANTUSDT 永续 1 分钟）。第一条信号到了这里会自动出现，Bark 也会推。"];
+  else if (open && !open.hitT && open.e.early) st = ["go", `🔻 现在有空单：${tm(open.e.t)} 在 ${px(open.e.px)} 提前做空（▲ 满 ${ANT_EARLY} 分钟）`, `止盈挂单 <b>${px(open.tp)}</b>（−0.3%）· 现价 ${n ? px(n) : "—"}（${pc(n ? -(n / open.e.px - 1) : null)}）· 接下来出 ▼ 不加仓，▼ 之后的 ▲ 才平。没空的：超过 2 分钟就别追。`];
   else if (open && !open.hitT) st = ["go", `🔻 现在有空单：${tm(open.e.t)} 在 ${px(open.e.px)} 做空`, `止盈挂单 <b>${px(open.tp)}</b>（−0.3%）· 现价 ${n ? px(n) : "—"}（${pc(n ? -(n / open.e.px - 1) : null)}）· 出 ▲ 就市价平。还没空的：信号出来 ${Math.max(0, Math.round((Date.now() - open.e.t) / 60e3))} 分钟了，超过 2 分钟就别追，等下一个 ▼（回测里晚 5 分钟再进，每笔从 −0.02% 变成 −0.26%）。`];
   else if (open && open.hitT) st = ["wait", `✅ 这一单 ${tm(open.hitT)} 已到止盈`, "等 ▲ 出来再说，下一个 ▼ 再空。中间不要追、不要开多。"];
-  else st = ["wait", "⏳ 空仓，等下一个 ▼", last ? `上一个信号：${tm(last.t)} ${last.side > 0 ? "▲ 平空" : "▼ 做空"} ${px(last.px)}` : ""];
-  const done = T.filter(t => t.gross != null && t.e.t >= ANT_LIVE), pre = T.filter(t => t.gross != null && t.e.t < ANT_LIVE), avg = a => a.reduce((s, v) => s + v, 0) / a.length;
+  else st = ["wait", last && last.side > 0 ? `⏳ 空仓：等 ▼，或者等 ▲ 满 ${ANT_EARLY} 分钟（${tm(last.t + ANT_EARLY * 60e3)}）` : "⏳ 空仓，等下一个信号", last ? `上一个信号：${tm(last.t)} ${last.side > 0 ? "▲ 平空" : "▼ 做空"} ${px(last.px)}` : ""];
+  const done = T.filter(t => t.gross != null && t.e.t >= ANT_LIVE), done0 = T0.filter(t => t.gross != null && t.e.t >= ANT_LIVE), pre = T.filter(t => t.gross != null && t.e.t < ANT_LIVE), avg = a => a.reduce((s, v) => s + v, 0) / a.length;
   const stat = (fee, D = done) => { if (!D.length) return "—"; const r = D.map(t => t.gross - fee), eq = r.reduce((q, v) => q * (1 + v), 1); return `${D.length} 笔 · 赚的 ${Math.round(r.filter(v => v > 0).length / r.length * 100)}% · 每笔 ${pc(avg(r), 3)} · 累计 ${pc(eq - 1, 1)}`; };
-  const rows = T.slice().reverse().slice(0, 60).map(t => `<tr${t.e.t < ANT_LIVE ? ' style="opacity:.55"' : ""}><td>${tm(t.e.t)}${t.e.t < ANT_LIVE ? `<div class="ad-small">上线前补录</div>` : ""}</td><td class="num">${px(t.e.px)}</td><td class="num">${px(t.tp)}</td><td>${t.hitT ? `✅ 止盈 ${tm(t.hitT)}` : t.x ? `▲ 平 ${tm(t.x.t)} · ${px(t.x.px)}` : `进行中${n ? `（现价 ${px(n)}）` : ""}`}</td><td class="num">${pc(t.gross)}</td><td class="num">${t.gross == null ? "—" : pc(t.gross - 0.0007)}</td></tr>`).join("");
+  const rows = T.slice().reverse().slice(0, 60).map(t => `<tr${t.e.t < ANT_LIVE ? ' style="opacity:.55"' : ""}><td>${tm(t.e.t)}${t.e.early ? `<div class="ad-small">▲ 满 ${ANT_EARLY} 分钟提前空</div>` : ""}${t.e.t < ANT_LIVE ? `<div class="ad-small">上线前补录</div>` : ""}</td><td class="num">${px(t.e.px)}</td><td class="num">${px(t.tp)}</td><td>${t.hitT ? `✅ 止盈 ${tm(t.hitT)}` : t.x ? `${t.held ? `过了 ▼ ${tm(t.held.t)}，` : ""}▲ 平 ${tm(t.x.t)} · ${px(t.x.px)}` : `进行中${n ? `（现价 ${px(n)}）` : ""}`}</td><td class="num">${pc(t.gross)}</td><td class="num">${t.gross == null ? "—" : pc(t.gross - 0.0007)}</td></tr>`).join("");
   return `${headerHTML("ANT 短线（1 分钟 · 观察期）")}
   <section class="ad-panel">
     ${antCard(T, L, n)}${S.antErr ? `<p style="color:var(--red)">${esc(S.antErr)}</p>` : ""}
     <ol class="c2-rules">
-      <li><b>只做空</b>：出 ▼ 就按现价空，<b>别等几分钟确认</b>。（回测：马上进每笔 −0.02%；等 5 分钟再进 −0.26%，好的那些一出来就跌了）</li>
-      <li><b>进场同时挂止盈限价单</b>：进场价 × 0.997（跌 0.3%）。挂单成交手续费更低，也不用盯着。（回测：不设止盈、等 ▲ 再平，每笔 −0.26%；加 0.3% 止盈，胜率从 28% 升到 77%）</li>
-      <li><b>出 ▲ 就市价平</b>（没到止盈的那一单），撤掉止盈单，<b>不开多</b>。</li>
-      <li><b>下一个 ▼ 再空</b>，一直这样循环。</li>
-      <li><b>小仓位</b>：赢一笔只赚 0.3%，亏的那笔平均 −0.69%、最大 −1.8%。是"小赚很多次、偶尔亏一大笔"的打法。</li>
+      <li><b>只做空，两种进场</b>：① 出 ▼ 就按现价空，<b>别等几分钟确认</b>（回测：等 5 分钟再进，每笔从 −0.02% 变成 −0.26%）；② <b>▲ 走满 45 分钟还没出 ▼，就提前空</b>。</li>
+      <li><b>一段只做一笔</b>：已经提前空了的，后面出 ▼ <b>不加仓</b>、继续拿。</li>
+      <li><b>进场同时挂止盈限价单</b>：进场价 × 0.997（跌 0.3%）。挂单成交手续费更低，也不用盯着。（回测：不设止盈，胜率只有 28%；加 0.3% 止盈升到 77%）</li>
+      <li><b>平仓</b>：到止盈；或者出 ▲ 就市价平、撤掉止盈单。<b>提前空的那一单要等 ▼ 之后的那个 ▲</b>。<b>不开多</b>。</li>
+      <li><b>小仓位</b>：赢一笔只赚 0.3%。旧规则最大一笔亏 −1.8%；提前空的单要扛着 ▲ 继续涨，回测不同门槛下最大一笔亏到 −3.9%。是"小赚很多次、偶尔亏一大笔"的打法。</li>
     </ol>
-    <div class="ict-big"><div><span>回测（11.6 天）</span><b>接近打平</b></div><p>币安 ANTUSDT 1 分钟，11/30～12/12，163 个 ▼：胜率 77%，不算手续费每笔 +0.076%（前半 +0.074%、后半 +0.078%，两半一致）。<b>扣手续费后</b>：全挂单（来回 0.04%）+0.036%；全吃单（0.1%）−0.024%；实际"市价进、挂单止盈、市价止损"约 0.07%，基本是 0。样本很短，这段时间 ANT 整体在涨。<b>先观察两周：下面的实盘记录扣费后还是正的，再考虑加一点仓位；是负的就停。</b></p></div>
+    <div class="ict-big"><div><span>回测（11.6 天）</span><b>接近打平</b></div><p>币安 ANTUSDT 1 分钟，11/30～12/12，163 段。按 0.07% 手续费（市价进、挂单止盈、市价止损）：<b>旧规则（只在 ▼ 空）</b>胜率 77%，每笔 +0.006%，基本是 0；<b>加上"▲ 满 45 分钟提前空"</b>胜率 82%，每笔 +0.055%，赚钱的天 7/12。<b>注意</b>：45 分钟是试了 12 个门槛里最好的一个（35 分钟 −0.019%、40 分钟 +0.015%、51 分钟 +0.038%），而且所有门槛都落在"▲ 的时候随便挑一分钟空"的范围里（−0.045%～+0.095%），有可能只是运气。所以下面的实盘记录<b>同时算旧规则对照</b>。<b>先观察两周：45 分钟规则扣费后还是正的、而且比旧规则好，再考虑加仓；是负的就停。</b></p></div>
   </section>
-  ${adSection("实盘记录（12-12 01:30 上线后，按信号自动算）", `扣 0.1%：${stat(0.001)}　·　扣 0.07%：${stat(0.0007)}${pre.length ? `　·　上线前补录 ${pre.length} 笔（不算）：扣 0.07% ${stat(0.0007, pre)}` : ""}　·　每 30 秒刷新`)}
+  ${adSection("实盘记录（12-12 01:30 上线后，按信号自动算）", `按 45 分钟规则 · 扣 0.1%：${stat(0.001)}　·　扣 0.07%：${stat(0.0007)}　·　旧规则（只在 ▼ 空）对照 · 扣 0.07%：${stat(0.0007, done0)}${pre.length ? `　·　上线前补录 ${pre.length} 笔（不算）：扣 0.07% ${stat(0.0007, pre)}` : ""}　·　每 30 秒刷新`)}
   <section class="ad-panel ad-table-scroll">${rows ? `<table class="ad-table"><tr><th>做空时间</th><th class="num">进场</th><th class="num">止盈价</th><th>结果</th><th class="num">毛收益</th><th class="num">扣 0.07%</th></tr>${rows}</table>` : `<div class="ad-placeholder">还没有完整的一笔。第一个 ▼ 到了就会出现在这里。</div>`}
-    <p class="ad-small">结果怎么算：▼ 那根 1 分钟收盘价进场；之后任何一根 1 分钟最低价碰到止盈价就算止盈（+0.3%）；在那之前出 ▲ 就按 ▲ 的价格平。价格用币安 ANTUSDT 永续 1 分钟 K 线。没算资金费和滑点，你手动下单会慢几秒到几十秒，实际会比这里差一点。</p></section>
+    <p class="ad-small">结果怎么算：▼ 那根 1 分钟收盘价进场；▲ 满 45 分钟提前空的，按那一刻前一根 1 分钟收盘价进场；之后任何一根 1 分钟最低价碰到止盈价就算止盈（+0.3%）；在那之前出 ▲ 就按 ▲ 的价格平。价格用币安 ANTUSDT 永续 1 分钟 K 线。没算资金费和滑点，你手动下单会慢几秒到几十秒，实际会比这里差一点。</p></section>
   <div class="ad-buttons"><button data-antreload="1">刷新</button></div>`;
 }
 function copyPage() {
