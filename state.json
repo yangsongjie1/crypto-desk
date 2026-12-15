@@ -138,11 +138,11 @@
  "swing": {
   "BTC": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "ETH": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "SOL": {
    "dir": -1,
@@ -154,7 +154,7 @@
   },
   "XRP": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "DOGE": {
    "dir": -1,
