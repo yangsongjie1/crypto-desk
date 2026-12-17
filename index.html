@@ -364,7 +364,7 @@ nav button[aria-current="page"] {color:#e5f2ff;background:#1c324c;box-shadow:ins
   <button data-tab="aa">◆ <span>AA 信号</span></button>
   <button data-tab="dip">⤓ <span>急跌抄底</span></button>
   <button data-tab="copy">⇆ <span>跟单</span></button>
-  <button data-tab="ant">⚡ <span>ANT 短线</span></button>
+  <!-- 12-18：ANT 1 分钟短线停用（回测扣费后接近打平、推送太频繁；TradingView 警报已暂停），页面代码保留 -->
   <button data-tab="journal">▤ <span>交易复盘</span></button>
   <button data-tab="msgs">◉ <span>消息中心</span></button>
   <button data-tab="settings">⚙ <span>系统设置</span></button>
@@ -628,7 +628,7 @@ const srcName = id => (SOURCES.find(s => s.id === id) || {}).name || "—";
 const load = (k, d) => { try { const v = localStorage.getItem("desk:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem("desk:" + k, JSON.stringify(v)); } catch (e) {} };
 const S = {
-  tab: ["qxlab", "ict"].includes(load("tab", "signals")) ? "signals" : load("tab", "signals"),   // 12-08 ICT 页下线（toodegrees 已退订）   // 12-01 双轨实验页下线 tf: TFS.includes(load("tf", "1d")) ? load("tf", "1d") : "1d", view: null,
+  tab: ["qxlab", "ict", "ant"].includes(load("tab", "signals")) ? "signals" : load("tab", "signals"),   // 12-08 ICT 页下线（toodegrees 已退订）   // 12-01 双轨实验页下线 tf: TFS.includes(load("tf", "1d")) ? load("tf", "1d") : "1d", view: null,
   jfilter: load("jfilter", "all"), jtf: load("jtf", "4h"),
   prefs: Object.assign({ capital: 1000, risk: 1, maxAlloc: 40, maxPos: 3, colors: "cn" }, load("prefs", {})),
   follow: load("follow", {}),
@@ -3344,7 +3344,7 @@ function copyPage() {
   const chips = Ls.length > 1 ? `<div class="cp-chips">${Ls.map(L => `<button data-cpsel="${esc(cpPid(L))}" aria-pressed="${L === sel}">${esc((L.lead || {}).name)}${(L.lead || {}).tier === "观察" ? "（观察）" : ""}</button>`).join("")}</div>` : "";
   const nm = esc((c.lead || {}).name || "");
   return `${head}${cpMonLine(cpTop())}
-    ${adSection("要处理的", (Ls.length > 1 ? "所有带单员放在一起，新的在上面。" : "") + "每下一单就出一张卡片：开仓 → 跟不跟；加仓 → 加不加；减仓 → 卖多少；平仓 → 全部走")}<section class="ad-panel">${todoAll.length ? todoAll.map(s => cpSigCard(s, false)).join("") : `<p>现在没有要处理的。带单员下次下单会推送到手机，这里同时出卡片。</p>`}</section>
+    ${adSection("要处理的", (Ls.length > 1 ? "所有带单员放在一起，新的在上面。" : "") + "每下一单就出一张卡片：开仓 → 跟不跟；加仓 → 加不加；减仓 → 卖多少；平仓 → 全部走。Mac 程序还会盯价格：跑远了又回到他均价附近推「可以进」，往反方向走远推「可能快止损」")}<section class="ad-panel">${todoAll.length ? todoAll.map(s => cpSigCard(s, false)).join("") : `<p>现在没有要处理的。带单员下次下单会推送到手机，这里同时出卡片。</p>`}</section>
     ${ov}
     ${Ls.length > 1 ? adSection("单个带单员", "选一个人看他手上的仓位、提醒记录和战绩") + `<section class="ad-panel">${chips}${(c.monitor || {}).lastErr ? `<div class="cp-mon off"><b>● 这个人读取出错</b> · ${esc(c.monitor.lastErr)}</div>` : ""}</section>` : ""}
     ${ps.length ? `${adSection(`${nm} 手上的仓位`, "由下单记录推算（带单员在币安隐藏了持仓）；现价每 20 秒更新")}<section class="ad-panel">${ps.map(p => cpPosCard(p, c, false)).join("")}</section>` : ""}
