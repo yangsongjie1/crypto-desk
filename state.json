@@ -153,7 +153,9 @@
   "LINK|swing|1797537600000|开空",
   "LINK|swing|1797537600000|skip",
   "LTC|swing|1797537600000|开空",
-  "LTC|swing|1797537600000|skip"
+  "LTC|swing|1797537600000|skip",
+  "AVAX|swing|1797552000000|开空",
+  "AVAX|swing|1797552000000|skip"
  ],
  "swing": {
   "BTC": {
@@ -162,7 +164,7 @@
   },
   "ETH": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "SOL": {
    "dir": -1,
@@ -174,7 +176,7 @@
   },
   "XRP": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "DOGE": {
    "dir": -1,
@@ -182,19 +184,19 @@
   },
   "ADA": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "AVAX": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "LINK": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "LTC": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   },
   "DOT": {
    "dir": -1,
