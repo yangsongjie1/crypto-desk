@@ -156,7 +156,8 @@
   "LTC|swing|1797537600000|skip",
   "AVAX|swing|1797552000000|开空",
   "AVAX|swing|1797552000000|skip",
-  "LTC|swing|1797609600000|平空"
+  "LTC|swing|1797609600000|平空",
+  "PEPE|trend|1797638400000|开多"
  ],
  "swing": {
   "BTC": {
@@ -197,7 +198,7 @@
   },
   "LTC": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "DOT": {
    "dir": -1,
@@ -344,7 +345,7 @@
   1797633978462,
   1797637432695
  ],
- "digestDay": "2026-12-18",
+ "digestDay": "2026-12-19",
  "v8": 1,
  "qsInit": 1,
  "v9": 1,
@@ -398,15 +399,15 @@
  },
  "v14": 1,
  "trendPool": {
-  "day": "2026-12-18",
+  "day": "2026-12-19",
   "v": 2,
   "coins": [
    "BTC",
    "ETH",
    "ZEC",
    "SOL",
-   "DOGE",
    "XRP",
+   "DOGE",
    "HYPE",
    "NEAR",
    "LTC",
@@ -415,36 +416,38 @@
    "BNB",
    "LINK",
    "UNI",
-   "OPENAI",
    "WLD",
+   "OPENAI",
    "BCH",
    "AAVE",
    "AVAX",
    "XLM"
   ],
   "vol": {
-   "BTC": 145511,
-   "ETH": 117718,
-   "ZEC": 13666,
-   "SOL": 9101,
-   "DOGE": 5793,
-   "XRP": 5755,
-   "HYPE": 3373,
-   "NEAR": 2351,
-   "LTC": 1960,
-   "PEPE": 1713,
-   "SUI": 1527,
-   "BNB": 1419,
-   "LINK": 1274,
-   "UNI": 1217,
-   "OPENAI": 882,
-   "WLD": 857,
-   "BCH": 801,
-   "AAVE": 728,
-   "AVAX": 708,
-   "XLM": 693
+   "BTC": 145677,
+   "ETH": 119315,
+   "ZEC": 13909,
+   "SOL": 9298,
+   "XRP": 5974,
+   "DOGE": 5930,
+   "HYPE": 3521,
+   "NEAR": 2449,
+   "LTC": 1976,
+   "PEPE": 1764,
+   "SUI": 1589,
+   "BNB": 1478,
+   "LINK": 1357,
+   "UNI": 1234,
+   "WLD": 927,
+   "OPENAI": 873,
+   "BCH": 837,
+   "AAVE": 755,
+   "AVAX": 735,
+   "XLM": 702
   },
-  "held": []
+  "held": [
+   "PEPE"
+  ]
  },
  "v15": 1
 }
