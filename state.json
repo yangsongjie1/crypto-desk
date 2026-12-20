@@ -166,7 +166,10 @@
   "BNB|swing|1797696000000|开空",
   "BNB|swing|1797696000000|skip",
   "SOL|swing|1797724800000|开空",
-  "SOL|swing|1797724800000|skip"
+  "SOL|swing|1797724800000|skip",
+  "DOGE|swing|1797768000000|开空",
+  "DOGE|swing|1797768000000|skip",
+  "XLM|qxe|1797782400000|平多"
  ],
  "swing": {
   "BTC": {
@@ -191,7 +194,7 @@
   },
   "DOGE": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "ADA": {
    "dir": -1,
