@@ -164,7 +164,9 @@
   "BTC|swing|1797696000000|开空",
   "BTC|swing|1797696000000|skip",
   "BNB|swing|1797696000000|开空",
-  "BNB|swing|1797696000000|skip"
+  "BNB|swing|1797696000000|skip",
+  "SOL|swing|1797724800000|开空",
+  "SOL|swing|1797724800000|skip"
  ],
  "swing": {
   "BTC": {
@@ -177,7 +179,7 @@
   },
   "SOL": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "BNB": {
    "dir": -1,
