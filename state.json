@@ -274,8 +274,7 @@
   "OGN",
   "SEI",
   "HYPE",
-  "EVAA",
-  "OPENAI"
+  "PIEVERSE"
  ],
  "carry": {
   "BTC": false,
@@ -358,7 +357,7 @@
   1797806779181,
   1797810383165
  ],
- "digestDay": "2026-12-20",
+ "digestDay": "2026-12-21",
  "v8": 1,
  "qsInit": 1,
  "v9": 1,
@@ -412,7 +411,7 @@
  },
  "v14": 1,
  "trendPool": {
-  "day": "2026-12-20",
+  "day": "2026-12-21",
   "v": 2,
   "coins": [
    "BTC",
@@ -423,7 +422,6 @@
    "DOGE",
    "HYPE",
    "NEAR",
-   "EVAA",
    "LTC",
    "PEPE",
    "SUI",
@@ -432,31 +430,32 @@
    "UNI",
    "WLD",
    "BCH",
-   "OPENAI",
    "AAVE",
-   "AVAX"
+   "AVAX",
+   "XLM",
+   "PIEVERSE"
   ],
   "vol": {
-   "BTC": 142996,
-   "ETH": 118567,
-   "ZEC": 14081,
-   "SOL": 9449,
-   "XRP": 6155,
-   "DOGE": 6047,
-   "HYPE": 3621,
-   "NEAR": 2557,
-   "EVAA": 2270,
-   "LTC": 1980,
-   "PEPE": 1855,
-   "SUI": 1645,
-   "BNB": 1505,
-   "LINK": 1409,
-   "UNI": 1263,
-   "WLD": 1025,
-   "BCH": 866,
-   "OPENAI": 818,
-   "AAVE": 780,
-   "AVAX": 748
+   "BTC": 136891,
+   "ETH": 113904,
+   "ZEC": 14283,
+   "SOL": 9474,
+   "XRP": 6308,
+   "DOGE": 6120,
+   "HYPE": 3711,
+   "NEAR": 2644,
+   "LTC": 1978,
+   "PEPE": 1883,
+   "SUI": 1673,
+   "BNB": 1519,
+   "LINK": 1443,
+   "UNI": 1253,
+   "WLD": 1046,
+   "BCH": 884,
+   "AAVE": 797,
+   "AVAX": 763,
+   "XLM": 755,
+   "PIEVERSE": 665
   },
   "held": [
    "PEPE"
