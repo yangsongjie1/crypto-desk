@@ -3154,8 +3154,10 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-cpdo
 const cpEq = c => (c && c.acct && c.acct.equity) || null;
 const cpWeight = r => r == null ? "" : r < 1 ? "轻仓试探" : r < 3 ? "中等仓位" : "重仓";
 // 12-21：有些带单员很多单几分钟就平（提醒晚约 2 分钟根本跟不上）。这些人的开仓先等：他拿满 N 分钟还没平才算可跟。规则还没回测，只用于观察档
-const CP_HOLD_WAIT = { "5335182010065727745": 30 };
-const CP_WATCH_ONLY = new Set(["5335182010065727745"]);   // 回测不赚：卡片只给你看他在做什么，不进首页、不写「可以跟」
+// 12-21 回测（SOXL/KORU 30 分钟线）：等 10 分钟再进、他平你平最好（57 笔、胜率 70%、+57%，但近两周约打平、最差一笔 −20%）。
+// 所以 Nomal 是「小仓试跟」：杠杆 ≤3 倍，另挂 8% 保险止损（3%/5% 止损回测都变亏），不设时间上限
+const CP_HOLD_WAIT = { "5335182010065727745": 10 };
+const CP_TRIAL = { "5335182010065727745": { lev: 3, stop: 0.08 } };
 const cpWaitLeft = s => { const m = CP_HOLD_WAIT[cpPid(s.c)]; if (!m || !s.live || s.a.kind !== "开仓") return 0; return Math.max(0, m * 60e3 - (Date.now() - (s.a.t0 || s.a.t1))); };
 function cpSignals(c) {
   const acts = (c.actions || []).filter(a => a.seenAt != null);   // 新的在前
@@ -3190,10 +3192,14 @@ function cpSigCard(s, compact) {
     cls = ch ? ch.k : "na"; tagW = a.kind === "开仓" ? (ch ? ch.w : "跟单") : "可加";
     big = a.kind === "开仓" ? `跟单：开${side} ${B}` : `他加仓 ${B} ${side}单`;
     sub = (a.kind === "开仓" ? "" : "已经跟了的：可以按比例加。没跟的：") + (ch ? `${ch.w} · ${ch.why}` : "等现价…");
-    const wl = cpWaitLeft(s), wm = CP_HOLD_WAIT[cpPid(c)];
-    if (wl > 0) { cls = "na"; tagW = "先等"; big = `先等：他刚开${side} ${B}`; sub = `他很多单几分钟就平，等他拿满 ${wm} 分钟还没平再看（还要约 ${Math.ceil(wl / 60e3)} 分钟）。规则还没回测，先只观察`; }
-    else if (wm && s.live && a.kind === "开仓") sub = `他已经拿了 ${Math.round((Date.now() - (a.t0 || a.t1)) / 60e3)} 分钟（满 ${wm} 分钟）· ` + sub;
-    if (CP_WATCH_ONLY.has(cpPid(c)) && s.live) { cls = "na"; tagW = "只看"; sub = "只看不跟：回测里跟他（包括等 30 分钟再跟）都不稳定，近两周他是亏的。看他方向就好。" + (wl > 0 ? `（他开仓才 ${Math.round((Date.now() - (a.t0 || a.t1)) / 60e3)} 分钟）` : ""); }
+    const wl = cpWaitLeft(s), wm = CP_HOLD_WAIT[cpPid(c)], tr = CP_TRIAL[cpPid(c)], t0 = a.t0 || a.t1;
+    if (wl > 0) { cls = "na"; tagW = "先等"; big = `先等 ${Math.ceil(wl / 60e3)} 分钟：他刚开${side} ${B}`; sub = `他很多单几分钟就平。${hm(t0 + wm * 60e3).slice(0, 5)}（马尼拉）他还没平，这张卡会变成「可以进」，首页也会出现。`; }
+    else if (wm && s.live && a.kind === "开仓") sub = `他已经拿了 ${Math.round((Date.now() - t0) / 60e3)} 分钟（满 ${wm} 分钟）· ` + sub;
+    if (tr && s.live && a.kind === "开仓" && !wl) {
+      const ref = now || posAvg || a.avg, sp = ref ? ref * (a.dir === "LONG" ? 1 - tr.stop : 1 + tr.stop) : null;
+      tagW = "小仓试跟"; big = `小仓试跟：开${side} ${B}`;
+      sub = `等满 ${wm} 分钟了，可以进。<b>杠杆不超过 ${tr.lev} 倍、小仓</b>；保险止损${sp ? ` <b>${sp >= 100 ? sp.toFixed(1) : sp >= 10 ? sp.toFixed(2) : sp.toFixed(3)}</b>` : ""}（反向 ${tr.stop * 100}%）；<b>他平你就平</b>，不用自己定时间。` + (ch ? ` · ${ch.w}：${ch.why}` : "");
+    }
   } else if (allOut) {
     cls = "bad"; tagW = stop ? "跟着止损" : "跟着止盈";
     big = `${stop ? "他止损清仓" : "他止盈清仓"}：${B} ${side}单${a.kind === "平仓" ? "全部平掉" : `卖掉约 ${Math.round(frac * 100)}%，只剩一点尾巴`}`;
@@ -3225,7 +3231,7 @@ const CP_NOTES = {
   "5152672783936404993": `几个人里<b>风险收益比最好</b>：近 180 天 239 笔、胜率 74%、最大回撤 14%（90 天 21%），夏普 6.9，跟单者合计赚约 36 万U。<b>但</b>：他带单账户自己只有约 3,000U（几千 % 的收益率是小本金放大的）；主要做 EDEN、EVAA、JCT 这类小山寨 + 美股代币，一笔几十到一百 U 分很多次进出，冷门币滑点大、容易插针；简介自己写着要能扛 30% 以上回撤。名额满了，只能看提醒手动跟。`,
   "4751838302089254401": `跑得最久（420 多天），自有资金约 31 万U；近 180 天 +187%，跟单者合计赚约 233 万U。<b>但</b>：180 天只有 31 笔、胜率 97%，最大回撤却有 37%——这是"亏的单子扛着不砍、等回本"的打法：大部分时候赚小钱，扛不回来就是一大笔。一个月就几单，适合拿得住、不加杠杆的跟法。名额满了，只能看提醒手动跟。`,
   "5237550357789132545": `近 90 天 173 笔、胜率 72%、夏普 6.1，跟单者合计赚约 18 万U；简介说只做主流币和美股（跟单要勾 TradFi），和你在币安做美股合约对得上。<b>但</b>：币安标的是高杠杆，90 天最大回撤 43%；自有资金约 1.3 万U；币安页面显示他历史上关过 52 个项目（可能反复关掉重开）。还有名额（778/800），最低 900U 起跟。`,
-  "5335182010065727745": `<b>只看不跟（2026-12-21 回测）。</b>他 180 个已平仓位：11-25～12-06 赚约 151 万U、胜率 97%；<b>12-07 以后亏约 27 万U</b>（跟单者也亏 12～13 万U）。「等他拿满 30 分钟再跟」胜率 86%，并没有更高，反而把最大的几笔亏损全留下了：12-10 开的 KORU / BTC / ETH / SOXL 多单拿了 4～5 天，合计亏约 105 万U，其中 KORU 那笔标的跌了 13%（按他 15 倍杠杆，跟的人早就爆仓）。他的钱几乎都来自拿 4～24 小时的单，但开仓时分不出哪笔会拿 4 小时、哪笔会拿 5 天。`,
+  "5335182010065727745": `<b>小仓试跟（2026-12-21 定）：等他开仓 10 分钟再进，他平你平，杠杆 ≤3 倍，8% 保险止损。</b>回测（SOXL / KORU，57 笔）：胜率 70%、合计 +57%（标的涨跌），比「最多拿 N 小时」和 3% / 5% 止损都好。<b>但</b>：赚的几乎都在 11-25～12-06，12-07 以后约打平；最差一笔 −20%（12-10 KORU 多单他一路往下加仓，只跟第一笔的人亏得比他还多）。跟单者合计亏 12～13 万U。连续几笔不顺就停。`,
   "5307532283928775169": `<b>只观察，先别用真钱跟。</b>才做了 37 天、7 笔：收益率 −6.5%，胜率 43%，最大回撤 30%，夏普 −0.72。样本太少看不出本事，而且目前是亏的。等他攒到 30 笔以上、90 天收益转正再考虑。`,
 };
 const cpPid = c => String(((c || {}).lead || {}).portfolioId || "");
@@ -3238,7 +3244,7 @@ function cpOthersLine(base, dir, c) {
   if (!same.length && !opp.length) return "";
   return `<p class="ad-small">${same.length ? `<span class="up">同向：${esc([...new Set(same)].join("、"))} 也在做${cpD(dir)}</span>　` : ""}${opp.length ? `<span class="down">⚠ 分歧：${esc([...new Set(opp)].join("、"))} 在做${cpD(dir === "LONG" ? "SHORT" : "LONG")} ${esc(base)}，方向打架的时候别重仓</span>` : ""}</p>`;
 }
-function cpTodoAll(Ls) { return Ls.flatMap(c => cpSignals(c)).filter(s => s.live && !s.done && !cpWaitLeft(s) && !CP_WATCH_ONLY.has(cpPid(s.c))).sort((x, y) => y.a.t1 - x.a.t1); }
+function cpTodoAll(Ls) { return Ls.flatMap(c => cpSignals(c)).filter(s => s.live && !s.done && !cpWaitLeft(s)).sort((x, y) => y.a.t1 - x.a.t1); }
 const cpTop = () => { const j = S.copy || {}; return Array.isArray(j.leads) ? { updatedAt: j.updatedAt, monitor: j.monitor } : j; };
 const CP_CSS3 = `<style>.cp-who{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--accent);color:var(--bg)}.cp-who.obs{background:var(--line);color:var(--muted)}
 .cp-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.cp-chips button{border:1px solid var(--line);background:var(--sunk);color:var(--text);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}.cp-chips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:700}
