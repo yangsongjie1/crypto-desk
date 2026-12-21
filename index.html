@@ -2264,6 +2264,7 @@ async function refreshFund(force) {
 function fundLine(b, side, lev) {
   const f = S.fund && S.fund[String(b || "").replace(/^1000/, "")]; if (!f || !isFinite(f.r)) return "";
   const perDay = f.r * (24 / f.iv), pay = side * perDay;   // 正 = 你付钱
+  if (Math.abs(f.r) < 1e-6) return `<div class="fund-line">💸 资金费率现在是 0（美股合约休市时常见）：拿着不付也不收<span class="aa-muted">。只算持仓成本，不代表方向</span></div>`;
   const lv = (lev ? [lev] : [10, 20]).map(n => `${n} 倍 ≈ 保证金的 ${(Math.abs(perDay) * n * 100).toFixed(2)}%`).join("，");
   const hot = Math.abs(f.r) * (8 / f.iv) >= 0.0005;
   return `<div class="fund-line">💸 资金费率 <b class="${pay > 0 ? "down" : "up"}">${f.r >= 0 ? "+" : ""}${(f.r * 100).toFixed(4)}%</b> / ${f.iv} 小时${hot ? ` <b style="color:var(--red)">偏高</b>` : ""} → 你${side > 0 ? "做多" : "做空"}每天${pay > 0 ? "付" : "收"}约 <b>${Math.abs(perDay * 100).toFixed(3)}%</b> 仓位（${lv}）<span class="aa-muted">。只算持仓成本，不代表方向</span></div>`;
