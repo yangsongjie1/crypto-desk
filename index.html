@@ -3119,8 +3119,11 @@ function cpChase(p) {
 function cpMonitor(c) {
   const m = (c && c.monitor) || {}, up = c && c.updatedAt || 0, okAt = m.lastOkAt || 0;
   const online = Date.now() - up < 12 * 60e3 && !m.lastErr && Date.now() - okAt < 12 * 60e3;
-  const dl = (m.delays || []).filter(x => x != null), avg = dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null;
-  return { online, okAt, err: m.lastErr, avgDelay: avg, nDelay: dl.length, why: !up ? "还没收到过数据" : m.lastErr ? `Mac 程序连币安出错：${m.lastErr}` : `Mac 上的跟单程序最后一次上报是 ${cpAgo(up)}（电脑睡眠、关机或断网）` };
+  // 12-22：平均数会被装程序那一刻补抓到的旧单（一次晚 25 小时）拉成 3000 多秒，改用中位数，并去掉超过 1 小时的
+  const dl = (m.delays || []).filter(x => x != null && x < 3600).sort((a, b) => a - b), avg = dl.length ? dl[Math.floor(dl.length / 2)] : null;
+  // 12-22：偶尔断网 / 电脑刚唤醒时查不到币安地址（Errno 8），程序 30 秒后自己重试。5 分钟内恢复过的算「刚断了一下」，不报红
+  const brief = !!m.lastErr && Date.now() - okAt < 5 * 60e3 && Date.now() - up < 5 * 60e3;
+  return { online, brief, okAt, err: m.lastErr, avgDelay: avg, nDelay: dl.length, why: !up ? "还没收到过数据" : m.lastErr ? `Mac 程序连币安出错：${m.lastErr}` : `Mac 上的跟单程序最后一次上报是 ${cpAgo(up)}（电脑睡眠、关机或断网）` };
 }
 const cpBin = b => `https://www.binance.com/zh-CN/futures/${esc(b)}USDT`;
 function cpPosCard(p, c, compact) {
@@ -3141,7 +3144,8 @@ const CP_CSS = `<style>.cp-card{border:1px solid var(--line);border-left:4px sol
 @media(max-width:760px){.cp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>`;
 function cpMonLine(c) {
   const m = cpMonitor(c);
-  return m.online ? `<div class="cp-mon on"><b>● 监控在线</b> · Mac 程序 ${cpAgo(m.okAt)}查过 · 每 ${(c.monitor || {}).pollSec || 30} 秒一次${m.avgDelay != null ? ` · 最近 ${m.nDelay} 次提醒平均晚 ${m.avgDelay} 秒（含币安公开记录本身的延迟）` : " · 延迟等第一次新单后统计"}</div>`
+  if (m.brief) return `<div class="cp-mon on"><b style="color:var(--warn,#e0a63a)">● 刚断了一下</b> · Mac 程序 ${cpAgo(m.okAt)}还连上过币安，这次没连上（${/Errno 8|nodename/.test(m.err || "") ? "网络或域名解析一时出错，常见于电脑刚唤醒、换网络" : esc(m.err)}），30 秒后自动再试，不用管。连续 5 分钟都连不上才会变红。</div>`;
+  return m.online ? `<div class="cp-mon on"><b>● 监控在线</b> · Mac 程序 ${cpAgo(m.okAt)}查过 · 每 ${(c.monitor || {}).pollSec || 30} 秒一次${m.avgDelay != null ? ` · 提醒一般晚 ${m.avgDelay} 秒（最近 ${m.nDelay} 次的中位数，含币安公开记录本身的延迟）` : " · 延迟等第一次新单后统计"}</div>`
     : `<div class="cp-mon off"><b>● 监控离线</b> · ${esc(m.why)}。这段时间他下单你收不到提醒。</div>`;
 }
 // 12-08 改版：他每下一单 = 一张提醒卡片，卡片直接说"跟 / 加 / 减多少 / 全部平"。
