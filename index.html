@@ -3348,6 +3348,28 @@ async function nmLoad() {
     const k = p.symbol + p.openedAt; if (S.nmOp[k] || !p.openedAt) continue;
     try { const a = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(p.symbol)}&interval=1m&limit=1&startTime=${Math.floor(p.openedAt / 6e4) * 6e4}`, 12000); if (a && a[0]) { S.nmOp[k] = +a[0][4]; S.nmNew = 1; } } catch (e) { }
   }
+  // 12-23：反弹提醒。他最多亏到过 10% 以上，价格又从最差处回来 3%；同一个最差价只算一次，一个仓位最多 3 次（和 Mac 推送同一套）
+  S.nmRb = S.nmRb || {}; S.nmRr = S.nmRr || {};
+  if (Date.now() - (S.nmRbAt || 0) > 55e3) {
+    S.nmRbAt = Date.now();
+    for (const p of c.positions || []) {
+      const k = p.symbol + p.openedAt, op = S.nmOp[k]; if (!op) continue;
+      try {
+        const a = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(p.symbol)}&interval=5m&limit=1500&startTime=${Math.floor(p.openedAt)}`, 12000), sg = p.dir === "LONG" ? 1 : -1;
+        let x = op, al = null; const hit = [];
+        for (const z of a || []) { x = sg > 0 ? Math.min(x, +z[3]) : Math.max(x, +z[2]); if (z[0] + 3e5 > Date.now()) break; const cl = +z[4]; if (-(x / op - 1) * sg >= 0.1 && (cl / x - 1) * sg >= 0.03 && (cl / op - 1) * sg < 0 && al !== x && hit.length < 3) { al = x; hit.push({ t: z[0] + 3e5, px: cl, x }); } }
+        S.nmRb[k] = { x, loss: -(x / op - 1) * sg, hit }; S.nmNew = 1;
+      } catch (e) { }
+    }
+    for (const r of (c.reb || []).slice(0, 20)) {
+      const k = r.symbol + r.t, d = S.nmRr[k]; if (d && d.done) continue;
+      try {
+        const a = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(r.symbol)}&interval=5m&limit=288&startTime=${r.t}`, 12000), sg = r.dir === "LONG" ? 1 : -1; if (!a || !a.length) continue;
+        let v = null; for (const z of a) if ((sg > 0 ? +z[3] / r.px - 1 : 1 - +z[2] / r.px) <= -0.12) { v = -0.12; break; }
+        S.nmRr[k] = { v: v == null ? (+a.at(-1)[4] / r.px - 1) * sg : v, sl: v != null, done: v != null || Date.now() > r.t + 864e5 + 3e5 }; S.nmNew = 1;
+      } catch (e) { }
+    }
+  }
   S.nmBusy = false; if (S.nmNew) { S.nmNew = 0; if (S.tab === "copy" || (S.tab === "signals" && !S.view)) render(); }
 }
 function nmV(c, p) {
@@ -3367,13 +3389,30 @@ function nmV(c, p) {
     : !ck[0][0] ? `${hm(p.openedAt + NM.min * 6e4).slice(0, 5)}（马尼拉）以后再看。` : g == null ? "价格读到后自动判断。" : g <= 0 ? `要等价格${sg > 0 ? "涨回" : "跌回"} <b>${px(op)}</b> ${sg > 0 ? "以上" : "以下"}。` : `等它${sg > 0 ? "跌回" : "涨回"} <b>${px(op * (1 + sg * NM.hi))}</b> 以内。`;
   return { go, w, txt, ck, k: go ? "good" : hard || (g != null && g <= 0 && ck[0][0]) ? "bad" : "warn", stop: sp, U, now, sg };
 }
+const NM_CSS = `<style>.nm-ck{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.nm-ck li{display:flex;gap:10px;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);flex-wrap:wrap}.nm-ck li.y b{color:var(--green)}.nm-ck li.n b{color:var(--red)}.nm-ck b{font-weight:600}.nm-h{font-size:18px;margin:0 0 10px}.nm-h.h-good{color:var(--green)}.nm-h.h-bad{color:var(--red)}.nm-w h3{margin:20px 0 6px}.nm-w .nm-t{min-width:0!important;width:100%}@media(max-width:760px){.nm-w .nm-t th,.nm-w .nm-t td{padding-left:4px!important;padding-right:4px!important;font-size:12px;white-space:normal}}.nm-t tr.sel td{background:var(--sunk);font-weight:700}.nm-rb{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--sunk);border:1px solid var(--line);font-size:13px}.nm-rb.on{border-color:var(--green)}.nm-rb.on>b{color:var(--green)}.nm-rb p{margin:4px 0 0}</style>`;
+// 反弹提醒：每个仓位一行；最近 60 分钟内触发的才算「刚反弹」
+function nmRbOf(p) { const R = (S.nmRb || {})[p.symbol + p.openedAt], now = (S.aaPx || {})[cpKey(p.base)]; if (!R || R.loss < 0.1) return null; const sg = p.dir === "LONG" ? 1 : -1, l = R.hit.at(-1), up = now ? (now / R.x - 1) * sg : null; return { ...R, sg, now, up, l, fresh: !!(l && Date.now() - l.t < 36e5 && now && (now / l.px - 1) * sg < 0.02 && (now / R.x - 1) * sg > 0) }; }
+function nmRbLine(p) {
+  const r = nmRbOf(p); if (!r) return ""; const D = r.sg > 0 ? ["最低", "弹起", "买", "跌到新低再弹起 3% "] : ["最高", "回落", "空", "涨到新高再回落 3% "];
+  return `<div class="nm-rb ${r.fresh ? "on" : ""}"><b>${r.fresh ? `反弹提醒：可以小仓试${D[2]}` : "反弹提醒"}</b><p>他这单最多亏过 ${(r.loss * 100).toFixed(0)}%（${D[0]} ${px(r.x)}）${r.up != null ? `，现在从那里${D[1]}了 ${(r.up * 100).toFixed(1)}%` : ""}。${r.fresh ? `止损 <b>${px(r.now * (1 - r.sg * 0.12))}</b>（反向 12%），最多 3 倍、逐仓，拿 24 小时就走，不用等他平。` : r.l ? `提醒过 ${r.hit.length} 次，最近一次 ${md(r.l.t)}，价格 ${px(r.l.px)}。${r.hit.length >= 3 ? "这个仓位已经提醒满 3 次，不再提醒。" : `已经过了提醒点，不追；${D[3]}会再提醒。`}` : (r.up != null && r.up >= 0.03 ? "刚够 3%，等这根 5 分钟线走完确认。" : `还没${D[1]}够 3%，等提醒。`)}</p></div>`;
+}
+function nmRbBox(c) {
+  const pc = r => r == null ? "—" : `${r >= 0 ? "+" : ""}${(r * 100).toFixed(1)}%`;
+  const L = (c.reb || []).slice(0, 20), R = L.map(r => ({ r, d: (S.nmRr || {})[r.symbol + r.t] })), dn = R.filter(x => x.d && x.d.done), avg = dn.length ? dn.reduce((a, x) => a + x.d.v, 0) / dn.length : 0;
+  return `<h3>他亏很多时：反弹提醒</h3><ol class="c2-rules"><li><b>什么时候提醒</b>：他的单最多亏到过 10% 以上，价格又从最差的位置回来 3%。推到手机，一个仓位最多 3 次。</li><li><b>怎么做</b>：小仓、最多 3 倍、逐仓，止损 12%，<b>拿 24 小时就走</b>，不等他平。</li><li><b>以前的结果</b>：17 次里 14 次赚，平均 +8.5%（其中 2 次还没满 24 小时）；12-07 以后 13 次里 10 次赚，平均 +4.0%。</li><li><b>别当真理</b>：这 17 次只来自他 9 个仓位、10 天，样本很少。不看他、只看 SOXL 自己跌 10% 弹 3% 就买，胜率只有 45%，是亏的。</li></ol>
+  ${L.length ? `<p class="ad-small">实际提醒记录${dn.length ? `：满 24 小时 ${dn.length} 次，${dn.filter(x => x.d.v > 0.001).length} 次赚，平均 ${pc(avg - 0.001)}` : "（还没有满 24 小时的）"}。攒够 20 次再决定要不要加仓。</p><div class="ad-table-scroll"><table class="ad-table nm-t"><thead><tr><th>提醒时间</th><th>单子</th><th class="num">提醒价</th><th class="num">24 小时结果</th></tr></thead><tbody>${R.map(({ r, d }) => `<tr><td>${md(r.t)}${r.pushed ? "" : `<div class="ad-small">补记，没推</div>`}</td><td>${esc(r.base)} ${cpD(r.dir)}</td><td class="num">${px(r.px)}</td><td class="num ${d ? dir(d.v) : ""}">${d ? pc(d.v) + (d.sl ? " 止损" : d.done ? "" : "（进行中）") : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+}
+function nmRbHome() {
+  const c = (S.copyLeads || []).find(L => cpPid(L) === NM_PID); if (!c) return ""; const P = (c.positions || []).filter(p => (nmRbOf(p) || {}).fresh); if (!P.length) return "";
+  return `${NM_CSS}${adSection("反弹提醒", "Nomal_Trader 深亏的单刚从最差的位置回来 3%")}<section class="ad-panel nm-w">${P.map(p => `<h3>${esc(p.base)} ${cpD(p.dir)}</h3>${nmRbLine(p)}<div class="srow"><a class="aa-go" href="${cpBin(p.base)}" target="_blank" rel="noopener">去币安开${cpD(p.dir)} ${esc(p.base)}USDT ›</a><button class="link" data-tab="copy">看跟单页 ›</button></div>`).join("")}</section>`;
+}
 function nmBox() {
   const c = (S.copyLeads || []).find(L => cpPid(L) === NM_PID); if (!c) return "";
   const ps = (c.positions || []).map(p => ({ p, v: nmV(c, p) })), go = ps.filter(x => x.v.go), p7 = (c.perf || {})["7D"];
   const head = !ps.length ? ["na", "他现在空仓，没有可跟的"] : go.length ? ["good", `现在可以小仓跟：${go.map(x => cpD(x.p.dir) + " " + esc(x.p.base)).join("、")}`] : ["bad", "现在不能跟"];
-  const card = ({ p, v }) => `<div class="cp-card cp-${v.k}"><div class="cp-top"><b>${esc(p.base)} ${cpD(p.dir)}单</b><span class="cp-st">${v.w}</span><span class="ad-small">${md(p.openedAt)} 开 · 他的均价 ${px(p.avg)}</span></div><p class="cp-why">→ ${v.txt}</p><ul class="nm-ck">${v.ck.map(x => `<li class="${x[0] ? "y" : "n"}"><b>${x[0] ? "✓" : "✗"} ${x[1]}</b><span>${x[2]}</span></li>`).join("")}</ul>${v.go ? `<div class="srow"><a class="aa-go" href="${cpBin(p.base)}" target="_blank" rel="noopener">去币安开${cpD(p.dir)} ${esc(p.base)}USDT ›</a></div>${acBtn(cpKeyOf(c, { base: p.base, dir: p.dir, t0: p.openedAt }), p.base, v.sg, v.now, v.stop, v.U, c.lead.name)}` : ""}</div>`;
+  const card = ({ p, v }) => `<div class="cp-card cp-${v.k}"><div class="cp-top"><b>${esc(p.base)} ${cpD(p.dir)}单</b><span class="cp-st">${v.w}</span><span class="ad-small">${md(p.openedAt)} 开 · 他的均价 ${px(p.avg)}</span></div><p class="cp-why">→ ${v.txt}</p><ul class="nm-ck">${v.ck.map(x => `<li class="${x[0] ? "y" : "n"}"><b>${x[0] ? "✓" : "✗"} ${x[1]}</b><span>${x[2]}</span></li>`).join("")}</ul>${nmRbLine(p)}${v.go ? `<div class="srow"><a class="aa-go" href="${cpBin(p.base)}" target="_blank" rel="noopener">去币安开${cpD(p.dir)} ${esc(p.base)}USDT ›</a></div>${acBtn(cpKeyOf(c, { base: p.base, dir: p.dir, t0: p.openedAt }), p.base, v.sg, v.now, v.stop, v.U, c.lead.name)}` : ""}</div>`;
   const tr = (a, hi) => `<tr${hi ? ' class="sel"' : ""}>${a.map((x, i) => `<td${i ? ' class="num"' : ""}>${x}</td>`).join("")}</tr>`;
-  return `<style>.nm-ck{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.nm-ck li{display:flex;gap:10px;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);flex-wrap:wrap}.nm-ck li.y b{color:var(--green)}.nm-ck li.n b{color:var(--red)}.nm-ck b{font-weight:600}.nm-h{font-size:18px;margin:0 0 10px}.nm-h.h-good{color:var(--green)}.nm-h.h-bad{color:var(--red)}.nm-w h3{margin:20px 0 6px}.nm-w .nm-t{min-width:0!important;width:100%}@media(max-width:760px){.nm-w .nm-t th,.nm-w .nm-t td{padding-left:4px!important;padding-right:4px!important;font-size:12px;white-space:normal}}.nm-t tr.sel td{background:var(--sunk);font-weight:700}</style>
+  return `${NM_CSS}
   ${adSection("Nomal_Trader：现在能不能跟", "五条全部打勾才跟；价格每 20 秒更新，自动重新判断")}<section class="ad-panel nm-w">
     <p class="nm-h h-${head[0]}"><b>${head[1]}</b></p>${ps.map(card).join("")}
     <h3>怎么跟</h3><ol class="c2-rules">
@@ -3382,6 +3421,7 @@ function nmBox() {
       <li><b>他加仓，你不加</b>。这个仓位超过 100 万U、或者他全部仓位超过账户 10 倍，都不新跟。</li>
       <li><b>他平你平，他减你减</b>，不自己定时间。</li>
       <li><b>杠杆最多 3 倍、逐仓</b>，另挂 12% 保险止损。</li></ol>
+    ${nmRbBox(c)}
     <h3>等多久最准</h3><div class="ad-table-scroll"><table class="ad-table nm-t"><thead><tr><th>跟法</th><th class="num">笔数</th><th class="num">胜率</th><th class="num">12-07 以后合计</th><th class="num">最差一笔</th></tr></thead><tbody>${tr(["他一开就跟", 184, "70%", "+13%", "−23%"])}${tr(["等 10 分钟，他浮盈", 100, "76%", "+38%", "−11%"])}${tr(["等 30 分钟，他浮盈", 65, "77%", "+29%", "−11%"])}${tr(["<b>等 1 小时，他浮盈（用这个）</b>", 60, "80%", "+40%", "−11%"], 1)}${tr(["等 2 小时，他浮盈", 47, "85%", "+44%", "−11%"])}</tbody></table></div>
     <h3>他仓位越重越准吗？不是</h3><div class="ad-table-scroll"><table class="ad-table nm-t"><thead><tr><th>他这单最大仓位</th><th class="num">笔数</th><th class="num">他自己的胜率</th><th class="num">12-07 以后他的盈亏</th></tr></thead><tbody>${tr(["50 万U 以下", 123, "91%", "+8.9 万U"])}${tr(["50～100 万U", 30, "87%", "+22.7 万U"])}${tr(["100 万U 以上", 31, "71%", `<span class="down">−64.2 万U</span>`])}</tbody></table></div>
     <p class="ad-small">11-25～12-22 共 184 笔，按币安 1 分钟价格算，扣 0.1% 手续费，是价格涨跌、没乘杠杆。仓位大小是事后看的最大值。规则是从几十种里挑出来的，实际会差一些：<b>12-19 以后符合规则的 5 笔是 2 赚 3 亏、合计 −7%</b>。所以只用小仓，连亏 3 笔就停。「账户 10 倍」这条没有回测，是防他爆仓。${p7 ? `他近 7 天 ${p7.roi >= 0 ? "+" : ""}${(+p7.roi).toFixed(0)}%，跟单者 ${p7.copierPnl >= 0 ? "+" : "−"}${cpU(p7.copierPnl)}。` : ""}</p></section>`;
@@ -3491,12 +3531,12 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-cpse
 // 首页：只放还要处理的卡片（实时抓到、没过期、没点"处理好了"），没有就不出现
 function copyHome() {
   const Ls = S.copyLeads || []; if (!Ls.length) return "";
-  const all = cpTodoAll(Ls);
-  if (!all.length) return "";
+  const all = cpTodoAll(Ls), rbH = nmRbHome();
+  if (!all.length) return rbH;
   // 12-22：首页只放「值得小仓跟的开仓」和「你自己记录过在跟的单」；其他人的收起来，平仓提醒单独数出来，免得手上有单的漏看
   const todo = all.filter(cpWorth), rest = all.filter(s => !cpWorth(s)), nEx = rest.filter(s => s.a.kind === "平仓" || s.a.kind === "减仓").length;
   const names = todo.length ? [...new Set(todo.map(s => (s.c.lead || {}).name))].join("、") : "没有值得跟的新单";
-  return `${CP_CSS}${CP_CSS2}${CP_CSS3}${adSection("跟单 · " + esc(names), "带单员下单就推送到手机；处理完点「我处理好了」，卡片就从首页收起")}<section class="ad-panel">${cpMonLine(Ls[0])}${todo.map(s => cpSigCard(s, true)).join("")}${rest.length ? `<details class="dk" data-k="cprest"><summary>其他 ${rest.length} 条，不用跟<span class="ad-small">${nEx ? `其中 ${nEx} 条是平仓 / 减仓：如果你手上还有这些单，点开照着平` : "不建议新跟"}</span></summary>${rest.map(s => cpSigCard(s, true)).join("")}</details>` : ""}</section>`;
+  return `${rbH}${CP_CSS}${CP_CSS2}${CP_CSS3}${adSection("跟单 · " + esc(names), "带单员下单就推送到手机；处理完点「我处理好了」，卡片就从首页收起")}<section class="ad-panel">${cpMonLine(Ls[0])}${todo.map(s => cpSigCard(s, true)).join("")}${rest.length ? `<details class="dk" data-k="cprest"><summary>其他 ${rest.length} 条，不用跟<span class="ad-small">${nEx ? `其中 ${nEx} 条是平仓 / 减仓：如果你手上还有这些单，点开照着平` : "不建议新跟"}</span></summary>${rest.map(s => cpSigCard(s, true)).join("")}</details>` : ""}</section>`;
 }
 // ===== 12-12：ANT 1 分钟短线（观察期）=====
 // 使用者跟熬鹰做空 ANT，想在 1 分钟上做空单波段。回测（ANT-AlgoAlpha短周期波段-回测-2026-12-12）：
