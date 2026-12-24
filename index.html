@@ -3420,7 +3420,7 @@ function qxVerdict(x, sg) {
   if (sg.lv === "yes") return opp ? ["warn", "减半做", `有${D}信号，但卦相反。仓位减半，或者不做`] : ["good", `可以${D}`, `有${D}信号，${G}。按信号卡的仓位和止损做，不加仓`];
   if (sg.lv === "weak") return opp ? ["bad", "不做", "信号本来就弱，卦又相反"] : ["warn", "可做可不做", `信号优势很小，${G}。想做只用小仓`];
   if (sg.lv === "hold") return ["bad", "别追", `${sg.txt.replace(/，.*/, "")}。${G}，也不能当追单的理由`];
-  return ["bad", "先不做", `${sg.lv === "nocov" ? "系统没有盯这个标的" : "系统现在没有信号"}。${!x.dir ? "卦也看不清，没有依据就不做" : opp ? "卦也不支持" : G + "，但不能只靠卦开仓"}`];
+  return ["bad", "先不做", `${sg.lv === "nocov" ? "系统没有盯这个标的" : "系统现在没有信号"}。${!x.dir ? "卦也看不清，没有依据就不做" : opp ? "卦也不支持" : `卦偏${x.dir > 0 ? "涨" : "跌"}，但不能只靠卦开仓`}`];
 }
 // 大方向（日线均线）+ 每个时辰的波动
 const qxEma = (c, n) => { const a = 2 / (n + 1); let o = c[0]; for (let i = 1; i < c.length; i++) o = a * c[i] + (1 - a) * o; return o; };
@@ -3440,8 +3440,8 @@ function qxHours() {
   const d = S.qxd, qm = d.k === "qm", x0 = !qm && d.view && S.qx.find(z => z.id === d.view), b = (qm ? d.qs : x0 ? x0.sym : d.sym) || "BTC", o = (S.qxI || {})[b + ((qm ? d.qsrc : x0 ? x0.src : d.src) || "")], own = !!(o && o.vol), V = own ? o.vol : QX_VOL, nm = own ? cpKey(b) : "BTC", now = Math.floor((qxW(Date.now()).getUTCHours() + 1) / 2) % 12, lv = x => x >= 1.25 ? "hot" : x <= 0.85 ? "lo" : "", v = V[now], mx = Math.max(...V), W = { hot: ["动得大", "仓位要小，止损先挂好"], lo: ["很安静", "适合看盘、做计划"], "": ["正常", "照原计划做"] }[lv(v)];
   const hot = qxGrp(i => V[i] >= 1.25), lo = qxGrp(i => V[i] <= 0.85);
   return `${adSection("什么时候动得大", `${nm} ${own ? "最近两个月" : "2022 年以来"}，马尼拉时间`)}<section class="ad-panel"><p class="qj-now">现在<b>${W[0]}</b>，约为平时的 ${v.toFixed(2)} 倍：${W[1]}。${hot ? `<br>动得最大：<b class="c-hot">${hot}</b>` : ""}${lo ? `<br>最安静：<b>${lo}</b>` : ""}</p>
-  <p class="qj-lg"><span><i class="hot"></i>橙色 = 动得大（平时的 1.25 倍以上）</span><span><i></i>灰蓝 = 正常</span><span><i class="lo"></i>深色 = 安静（0.85 倍以下）</span></p>
-  <div class="qj-b">${[...Array(12).keys()].map(k => { const i = (now + k) % 12, x = V[i]; return `<div class="${k ? "" : "now "}${lv(x)}"><em>${x.toFixed(1)}</em><span style="height:${Math.round(12 + x / mx * 70)}px"></span><b>${k ? (i * 2 + 23) % 24 + "点" : "现在"}</b></div>`; }).join("")}</div><p class="ad-small">从现在往后排 24 小时，每根柱子是两小时，数字是平时的几倍。只说明动得大不大，不说明涨还是跌。</p></section>`;
+  <p class="qj-lg"><span><i class="hot"></i>橙色 = 动得大，涨跌都可能（平时的 1.25 倍以上）</span><span><i></i>灰蓝 = 正常</span><span><i class="lo"></i>深色 = 安静（0.85 倍以下）</span></p>
+  <div class="qj-b">${[...Array(12).keys()].map(k => { const i = (now + k) % 12, x = V[i]; return `<div class="${k ? "" : "now "}${lv(x)}"><em>${x.toFixed(1)}</em><span style="height:${Math.round(12 + x / mx * 70)}px"></span><b>${k ? (i * 2 + 23) % 24 + "点" : "现在"}</b></div>`; }).join("")}</div><p class="ad-small">从现在往后排 24 小时，每根柱子是两小时，数字是平时的几倍。<b>橙色不代表会涨</b>，涨跌看上面「接下来每个小时」。</p></section>`;
 }
 const qxChk = (v, t, x) => `<li class="${v > 0 ? "p" : v < 0 ? "m" : "z"}"><b>${v > 0 ? "✓" : v < 0 ? "✗" : "–"}</b><span><em>${t}</em>${x}</span></li>`;
 const qxWhy = r => `<ul class="qj-why">${r.R.map(([v, t]) => `<li class="${v > 0 ? "p" : "m"}"><b>${v > 0 ? "＋" : "－"}</b>${t}</li>`).join("")}</ul>`;
@@ -3451,7 +3451,7 @@ function qxResult(x) {
   return `<div class="qj-top"><b>${esc(cpKey(x.sym))}${qxPn(x.plan) ? " · " + qxPn(x.plan) : ""} · ${qxHN(x.h)}</b><button data-qx="new">← 问别的标的</button></div>
   <div class="qj-big z-${V[0]}"><b>${V[1]}</b><span>${V[2]}</span></div>${hold ? `<p class="qj-w">你手上有 ${esc(cpKey(x.sym))} 的单。卦不能当继续扛单的理由，止损照旧。</p>` : ""}
   <ul class="qj-ck">${qxChk(act && (!P || sg.side === P) ? 1 : sg.lv === "load" ? 0 : -1, "系统信号", sg.txt)}${qxChk(tr == null || !tr || !P ? 0 : tr === P ? 1 : -1, "大方向", tr == null ? (o && !o.err ? "上市太短，看不出来" : "正在读取…") : tr > 0 ? "日线向上" : tr < 0 ? "日线向下" : "日线没有明确方向")}${qxChk(!x.dir || !P ? 0 : x.dir === P ? 1 : -1, "卦", (x.dir ? `偏${x.dir > 0 ? "涨" : "跌"}` : "看不清方向") + (mine ? "（按你自己的判断）" : ""))}</ul>
-  <h3>卦为什么这么说</h3>${qxWhy(r)}
+  ${live ? fcBox(x.sym, x.src || "", x) : ""}<h3>卦为什么这么说</h3>${qxWhy(r)}
   <p class="qj-ok">${x.dir ? `✓ 已经自动记下：说${x.dir > 0 ? "涨" : "跌"}，${qxMd(x.t0 + x.h * 36e5)} 自动告诉你对不对。` : `看不清的不算对错。${qxMd(x.t0 + x.h * 36e5)} 以后可以再问 ${esc(cpKey(x.sym))}。`}</p>
   <button class="qj-go wide" data-qx="new">问别的标的</button>
   <details data-k="qxpan"><summary>看完整的卦（会看的再看）</summary>${qxLyHtml(x.t, x.V)}</details>
@@ -3481,9 +3481,9 @@ function qxQmView() {
   const F = [0, 1, 2, 3, 4, 5].map(k => { const q = qxRead("qm", t + k * 72e5, []), i = (i0 + k) % 12, w = vw(V[i]); return `<div class="${q.dir > 0 ? "u" : q.dir < 0 ? "d" : ""}"><span>${k ? (i * 2 + 23) % 24 + " 点" : "现在"}</span><b>${q.dir > 0 ? "偏涨" : q.dir < 0 ? "偏跌" : "看不清"}</b><em class="${w[1]}">${w[0]}</em></div>`; }).join("");
   return `<h3>看哪个标的？</h3>${qxPick(d.qs, d.qsrc)}<div class="qj-big z-${W[0]}" style="margin-top:12px"><b>${W[1]}</b><span>${W[2]}</span></div>
   ${sg ? `<ul class="qj-ck">${qxChk(act ? 1 : sg.lv === "load" ? 0 : -1, "系统信号", sg.txt)}${qxChk(tr == null || !tr || !act ? 0 : tr === sg.side ? 1 : -1, "大方向", tr == null ? (o && !o.err ? "上市太短，看不出来" : "正在读取…") : tr > 0 ? "日线向上" : tr < 0 ? "日线向下" : "日线没有明确方向")}${qxChk(0, "现在波动", `${vw(v0)[0]}，约平时的 ${v0.toFixed(1)} 倍`)}${qxChk(0, "奇门盘", `${dw}（只当参考，不改结论）`)}</ul>` : ""}
-  <p class="qj-m">信号、方向、波动是${sg ? ` ${esc(nm)} ` : "每个标的"}自己的数据，结论看信号。<b>奇门盘只看时间，同一个时辰每个标的都一样</b>，${end} 点换下一个。它回测和瞎猜一样，所以不让它改结论。</p>
+  ${d.qs ? fcBox(d.qs, d.qsrc || "", null) : ""}<p class="qj-m">信号、方向、波动是${sg ? ` ${esc(nm)} ` : "每个标的"}自己的数据，结论看信号。<b>奇门盘只看时间，同一个时辰每个标的都一样</b>，${end} 点换下一个。它回测和瞎猜一样，所以不让它改结论。</p>
   <h3>盘为什么这么说</h3>${qxWhy(r)}
-  <h3>接下来 12 小时</h3><div class="qj-f">${F}</div><p class="ad-small">上面一行是奇门盘（所有标的一样）；下面一行是 ${o && o.vol ? esc(nm) : "BTC"} 平时在这个时间动得大不大。</p>
+  <h3>接下来 12 小时的奇门盘</h3><div class="qj-f">${F}</div><p class="ad-small">上面一行是奇门盘（所有标的一样）；下面一行是 ${o && o.vol ? esc(nm) : "BTC"} 平时在这个时间动得大不大。</p>
   <h3>记下来，看它准不准</h3>${old ? `<p class="qj-ok">✓ 已经记了一条 ${esc(cpKey(old.sym))}：说${old.dir > 0 ? "涨" : "跌"}，${qxMd(old.t0 + old.h * 36e5)} 自动告诉你对不对。盘是共用的，所以一次只记一条，免得重复算。</p>` : !r.dir ? `<p class="ad-small">看不清的时候不用记。</p>` : d.qs ? `<button class="qj-go wide" data-qx="qmrec">记下来，24 小时后用 ${esc(nm)} 对答案</button>` : `<p class="ad-small">先在上面选一个标的。</p>`}
   <details data-k="qxpan"><summary>看完整的盘（会看的再看）</summary>${qxQmHtml(t)}</details>`;
 }
@@ -3495,12 +3495,13 @@ function qxRow(x) {
 function qxPage() {
   const d = S.qxd, L = S.qx.slice().sort((a, b) => b.t0 - a.t0), x = d.k === "ly" && d.view && S.qx.find(z => z.id === d.view && !z.void); if (d.k === "ly" && (x || d.sym)) setTimeout(() => qxInfo(x ? x.sym : d.sym, x ? x.src || "" : d.src), 0); else setTimeout(() => qxInfo(d.k === "qm" && d.qs || "BTC", d.k === "qm" && d.qs ? d.qsrc || "" : ""), 0);
   if (!S.fxRaw || !S.aaPx) setTimeout(() => { if (!S.qxFx) { S.qxFx = 1; refreshFutPx(true).then(() => { S.qxFx = 0; if (S.fxRaw && S.tab === "qx") render(); }); } }, 0);
+  setTimeout(() => { const y = d.k === "qm" ? [d.qs, d.qsrc] : x ? [x.sym, x.src] : [d.sym, d.src]; if (y[0]) fcLoad(y[0], y[1] || ""); }, 0);
   const card = k => { const s = qxStat(k), v = !s.m ? `再记 ${30 - s.n} 次就能看出准不准。30 次里要对 ${s.nd} 次以上才算有本事。` : s.okM >= s.nd ? `前 ${s.m} 次对了 ${s.okM} 次，<b>超过瞎猜的水平</b>（要 ${s.nd} 次）。可以考虑给它更大的作用。` : `前 ${s.m} 次对了 ${s.okM} 次，<b>还没超过瞎猜</b>（要 ${s.nd} 次）。继续只当参考。`; return `<div class="qj-k"><span>${QX_KN[k]} · 你的记录</span><b>${s.n ? `${s.ok} / ${s.n} 对` : "还没有结果"}</b><i>${s.n ? `瞎猜大概能对 ${s.bl.toFixed(1)} 次` : ""}</i><u><s style="width:${Math.min(100, (s.n - s.m) / 30 * 100)}%"></s></u><p>${v}${s.run ? ` 进行中 ${s.run} 条。` : ""}${s.vd ? ` 作废 ${s.vd} 次。` : ""}</p></div>`; };
   return `<style>${QX_CSS}</style><header><h1>起局</h1><p>先想好要问什么，再选下面一个</p></header>
   <div class="qj-tb"><button data-qx="k" data-v="ly" class="${d.k === "ly" ? "on" : ""}"><b>问一单</b><span>六爻：这个标的能不能做</span></button><button data-qx="k" data-v="qm" class="${d.k === "qm" ? "on" : ""}"><b>问时机</b><span>奇门：现在是不是好时候</span></button></div>
   <section class="ad-panel qj" id="qxbox">${S.qxMsg ? `<p class="qj-m">${S.qxMsg}</p>` : ""}${d.k === "qm" ? qxQmView() : x ? qxResult(x) : qxAsk()}</section>
   ${qxHours()}
-  ${adSection("测得准不准", "到期后按真实价格自动判对错")}<section class="ad-panel qj"><p class="qj-m"><b>奇门：和瞎猜一样。</b>用 3.8 万个时辰回测，它说涨以后，BTC 24 小时后真涨的占 51.3%；平时随便挑一天，也有 51.4%（2022 年 7 月以后）。<br><b>六爻：没法回测。</b>铜钱是随机的，没有历史数据，只能从现在开始记。<br>所以奇门只显示、不改结论；六爻只能让你少做，不能让你多做。</p><div class="qj-ks">${card("ly")}${card("qm")}</div></section>
+  ${adSection("测得准不准", "到期后按真实价格自动判对错")}<section class="ad-panel qj"><ul class="qj-ck">${qxChk(1, "价格范围", "<b>准。</b>说 10 次有 8 次在里面，2023 年以来 11 个币实际 78～80%，股票合约 78～79%")}${qxChk(0, "每小时方向", "<b>有一点用。</b>有把握时才说（约 10 次里 1 次），对 55% 左右；其他时候写「说不准」。股票合约测过没用，不给方向")}${qxChk(-1, "奇门", "<b>和瞎猜一样。</b>3.8 万个时辰，说涨以后 24 小时真涨 51.3%，平时也有 51.4%")}${qxChk(-1, "六爻", "<b>和瞎猜一样。</b>用随机摇卦模拟：整卦看 4 小时对 50.1%，逐个时辰看 22 万次也是 50.1%。你自己摇的灵不灵，看下面的记录")}</ul><p class="ad-small">所以大结论看系统信号；奇门只显示，六爻只能让你少做，不能让你多做。</p><div class="qj-ks">${card("ly")}${card("qm")}</div></section>
   ${adSection("以前问过的", L.length ? `共 ${L.length} 条` : "还没有记录")}${L.length ? `<section class="ad-panel qj">${L.slice(0, S.qxAll ? 999 : 10).map(qxRow).join("")}${L.length > 10 && !S.qxAll ? `<button class="qj-go ghost" data-qx="all">显示全部</button>` : ""}</section>` : ""}
   ${adSection("行家的规矩", "照这四条用，才不会越问越乱")}<section class="ad-panel qj"><ol class="c2-rules"><li><b>有事才问</b>：真准备下单了再问，不拿来解闷。</li><li><b>一次只问一件事</b>：一个标的、一个方向、拿多久，都定好再摇。</li><li><b>同一件事不重复问</b>：不满意就重摇，等于没问。</li><li><b>亏着的时候不问</b>：止损按原计划，不拿卦当扛单的理由。</li></ol><p class="ad-small">记录只存在这台设备，换设备用「系统设置」里的同步链接。以上不构成投资建议。</p></section>`;
 }
@@ -3519,6 +3520,10 @@ const QX_CSS = `.qj h3{margin:18px 0 8px;font-size:15px}.qj>h3:first-child{margi
 .qj-f{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.qj-f div{background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:8px 2px;text-align:center}.qj-f span{display:block;font-size:12px;color:var(--muted)}.qj-f b{font-size:13px;color:var(--muted)}.qj-f .u b{color:var(--green)}.qj-f .d b{color:var(--red)}
 .qj-lg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:13px}.qj-lg span{display:flex;align-items:center;gap:6px}.qj-lg i{width:14px;height:14px;border-radius:4px;background:#4a6485;flex:none}.qj-lg i.hot{background:#e08a1e}.qj-lg i.lo{background:#26384c}.qj-b span{background:#4a6485!important}.qj-b .hot span{background:#e08a1e!important}.qj-b .lo span{background:#26384c!important}.c-hot{color:#f0a648}.qj-b b{font-size:11px;white-space:nowrap}
 .qj-f em{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:3px}.qj-f em.hot{color:#f0a648;font-weight:700}
+.fc-h{font-size:19px!important;margin-top:18px}.fc-t{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;border:2px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--sunk);margin:0 0 10px}.fc-t span,.fc-t i{display:block;font-style:normal;font-size:13px;color:var(--muted)}.fc-t b{display:block;font-size:30px;font-weight:900;line-height:1.3}.fc-t b.n{font-size:21px;line-height:1.85}.fc-t.u{border-color:var(--green)}.fc-t.u>div:first-child b,.fc-g .u{color:var(--green)}.fc-t.d{border-color:var(--red)}.fc-t.d>div:first-child b,.fc-g .d{color:var(--red)}
+.fc-g{border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:15px}.fc-g>div{display:grid;grid-template-columns:1.1fr 1.1fr 2.2fr .7fr;gap:6px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}.fc-g.g5>div{grid-template-columns:1.1fr 1.1fr 2.2fr .7fr .5fr}.fc-g>div:first-child{border-top:0;color:var(--muted);font-size:12.5px;background:var(--sunk)}.fc-g .me{background:#1a3154}.fc-g b i{font-style:normal;font-size:12px;font-weight:600;margin-left:4px}.fc-g .z{color:var(--muted);font-weight:500}.fc-g .hot{color:#f0a648;font-weight:700}
+@media(max-width:600px){.fc-g{font-size:13px}.fc-g>div{padding:9px 8px;gap:4px}.fc-t{grid-template-columns:1fr;gap:6px;padding:12px 14px}.fc-t b.n{line-height:1.4}}
+.qj-ck em{margin-right:8px}
 `;
 const qxRaw = b => { const U = S.fxRaw || []; return !b ? "" : U.includes(b) ? b : U.includes("1000" + b) ? "1000" + b : QX_CN["1000" + b] ? "1000" + b : b; };
 document.addEventListener("input", e => { if (!e.target.dataset || e.target.dataset.qxi !== "q") return; S.qxQ = e.target.value.slice(0, 30); const g = document.getElementById("qxsug"); if (g) g.innerHTML = qxSugHtml(); });
@@ -3551,6 +3556,47 @@ document.addEventListener("click", async e => {
   else if (a === "all") S.qxAll = 1;
   qxDs(); render(); if (top) window.scrollTo(0, 0);
 });
+// ===== 接下来每个小时（12-24）：只用最近 1500 根 1 小时 K 线。方向 = 逻辑回归（BTC ETH SOL BNB XRP DOGE，2018～2026-11 训练）；范围 = 最近波动 × 钟点波动 =====
+const FC_M = {"f":["r1","r2","r4","r8","r24","r72","r168","tb1","tb4","tb24","vr","rr","pos","hi24","lo24","r1vr","r4h"],"k":{"1":{"w":[0.02541,-0.12701,-0.10058,-0.02697,-0.01811,0.00221,0.04386,-0.00535,-0.00237,0.00514,-0.00568,0.03269,-0.38008,-0.01464,-0.00412,0.01058,0.04826],"b":-0.04147,"big":[50.2,52.0,53.9,56.1],"alt":[50.7,51.5,52.5,55.0]},"2":{"w":[-0.00786,-0.09916,-0.11854,-0.02492,-0.06339,0.01339,0.04681,-0.00438,-0.01017,0.00408,-0.00376,0.03459,-0.27157,-0.01236,-0.00079,0.01993,0.05453],"b":-0.0411,"big":[50.7,52.7,54.5,55.4],"alt":[51.1,51.7,52.5,54.6]},"3":{"w":[-0.03399,-0.06244,-0.12393,-0.00915,-0.0849,-0.0008,0.05769,-0.00337,-0.00366,0.0025,-0.00562,0.04902,-0.16135,-0.01028,-0.0001,0.03075,0.04369],"b":-0.0531,"big":[51.0,53.1,53.8,56.0],"alt":[50.7,51.5,52.5,54.4]},"4":{"w":[-0.01649,-0.07116,-0.12053,-0.00826,-0.10057,-0.00146,0.05639,-0.00035,-0.00155,0.00065,-0.00454,0.05004,-0.12705,-0.00817,0.00314,0.02056,0.04465],"b":-0.06186,"big":[50.7,51.8,53.3,55.5],"alt":[50.5,51.1,51.8,54.0]},"5":{"w":[-0.0377,-0.06502,-0.1097,-0.00379,-0.11892,-0.00296,0.05457,-0.0008,-0.00101,0.00229,-0.00849,0.05489,-0.10214,-0.00357,0.00763,0.0301,0.04204],"b":-0.06676,"big":[50.9,52.1,53.0,55.2],"alt":[50.6,51.4,51.4,54.1]},"6":{"w":[-0.04164,-0.06451,-0.09679,0.00156,-0.12154,-0.00179,0.04809,0.002,0.00192,-0.00307,0.00214,0.04016,-0.10072,-0.00547,0.00827,0.0318,0.04208],"b":-0.05867,"big":[50.7,51.8,53.7,54.0],"alt":[50.3,51.1,52.0,53.6]},"7":{"w":[-0.04888,-0.05366,-0.08777,0.00873,-0.13802,-0.00384,0.05043,0.0026,0.00946,-0.01171,0.00013,0.04984,-0.0699,-0.00272,0.00985,0.03447,0.03639],"b":-0.06398,"big":[50.5,51.6,54.8,54.0],"alt":[50.3,51.1,52.3,54.1]},"8":{"w":[-0.05761,-0.045,-0.08904,0.0297,-0.15995,0.00344,0.04788,0.00398,0.0098,-0.01149,-0.0036,0.04966,-0.05727,-0.00494,0.01202,0.03855,0.03502],"b":-0.07941,"big":[49.9,52.5,53.5,54.2],"alt":[50.4,51.2,52.6,54.2]},"12":{"w":[-0.03818,-0.04758,-0.04722,0.1056,-0.19128,0.01154,0.03886,0.0048,0.00648,-0.00132,-0.00668,0.05151,-0.04364,-0.01335,0.0072,0.0337,0.01526],"b":-0.09153,"big":[49.8,51.1,51.1,54.9],"alt":[50.4,51.6,52.2,55.5]}}}, FC_K = [1, 2, 3, 4, 5, 6, 7, 8, 12], FC_Z = { 1: .72, 2: .72, 3: .72, 4: .725, 5: .73, 6: .735, 7: .74, 8: .745, 12: .76 };
+function fcPrep(B) {   // B：已收盘的 [开盘时间, 开, 高, 低, 收, 量, 主动买量]
+  const n = B.length, lc = B.map(b => Math.log(b[4])), R = B.map(b => Math.log(b[2] / b[3])), P = [0], V = [0], T = [0]; for (let i = 0; i < n; i++) { P.push(P[i] + R[i]); V.push(V[i] + B[i][5]); T.push(T[i] + B[i][6]); }
+  return { B, n, lc, R, P, V, T };
+}
+const fcC = (x, m = 4) => Math.max(-m, Math.min(m, x));
+function fcFeat(q, i) {
+  if (i < 336) return null; const { B, lc, R, P, V, T } = q, v = (P[i + 1] - P[i - 335]) / 336, r = k => fcC((lc[i] - lc[i - k]) / (v * Math.sqrt(k))), tb = m => fcC((2 * (T[i + 1] - T[i + 1 - m]) / (V[i + 1] - V[i + 1 - m]) - 1) * 10), b = B[i]; let hh = 0, ll = 1e99; for (let j = i - 23; j <= i; j++) { hh = Math.max(hh, B[j][2]); ll = Math.min(ll, B[j][3]); }
+  const vr = fcC(Math.log(b[5] / ((V[i + 1] - V[i - 167]) / 168))), rr = fcC(R[i] / v), r1 = r(1), r4 = r(4); const X = [r1, r(2), r4, r(8), r(24), r(72), r(168), tb(1), tb(4), tb(24), vr, rr, (b[4] - b[3]) / (b[2] - b[3] + 1e-12) - .5, fcC((b[4] / hh - 1) / v, 8), fcC((b[4] / ll - 1) / v, 8), r1 * vr, r4 * rr]; return X.every(isFinite) ? X : null;
+}
+const fcP = (X, k) => { const m = FC_M.k[k]; let s = m.b; for (let j = 0; j < X.length; j++) s += m.w[j] * X[j]; return 1 / (1 + Math.exp(-s)); };
+const fcHr = t => Math.floor(t / 36e5 + 8) % 24;
+function fcHour(q, to) { const a = Math.max(0, to - 1439), S = Array(24).fill(0), N = Array(24).fill(0); let s = 0; for (let i = a; i <= to; i++) { const h = fcHr(q.B[i][0]); S[h] += q.R[i]; N[h]++; s += q.R[i]; } const m = s / (to - a + 1); return S.map((x, h) => N[h] ? x / N[h] / m : 1); }
+function fcSig(q, i, H) { let e = 0, w = 0, s = 0; for (let j = 0; j < 168; j++) { const d = q.R[i - j] / Math.max(.2, H[fcHr(q.B[i - j][0])]), a = Math.pow(1 - 2 / 25, j); e += a * d; w += a; s += d; } return e / w * .6 + s / 168 * .4; }
+const FC_ZS = { 1: .75, 2: .77, 3: .775, 4: .78, 5: .785, 6: .79, 7: .8, 8: .81, 12: .83 }, fcOff = t => { const w = new Date(t + 288e5), d = w.getUTCDay(), h = w.getUTCHours(); return d === 0 || (d === 6 && h >= 5) || (d === 1 && h < 8); };
+function fcWid(sg, H, h0, k, Z) { let m = 0; for (let j = 1; j <= k; j++) m += H[(h0 + j) % 24] ** 2; return sg * Math.sqrt(m) * (Z || FC_Z)[k]; }
+function fcRun(B, coin) {   // 返回每个小时的方向和范围，顺便用这个标的自己最近的数据对答案
+  if (!coin) { const last = B.at(-1); B = B.filter(b => !fcOff(b[0])); if (B.at(-1) !== last) return { off: 1 }; } const q = fcPrep(B), n = q.n; if (n < 520) return { short: 1 };
+  const one = (i, H) => { const X = coin ? fcFeat(q, i) : null, sg = fcSig(q, i, H), h0 = fcHr(B[i][0]); return FC_K.map(k => { const p = X ? fcP(X, k) : .5; return { k, p, dir: Math.abs(p - .5) >= .07 ? Math.sign(p - .5) : 0, w: fcWid(sg, H, h0, k, coin ? null : FC_ZS), m: H[(h0 + k) % 24] }; }); };
+  const H = fcHour(q, n - 1), R = one(n - 1, H), T = {}; for (const k of FC_K) T[k] = { n: 0, ok: 0, m: 0, in: 0 }; let h = null;
+  for (let i = Math.max(500, n - 1000); i < n - 1; i++) { if (!h || i % 24 === 0) h = fcHour(q, i); for (const r of one(i, h)) { const j = i + r.k; if (j >= n || B[j][0] - B[i][0] !== r.k * 36e5) continue; const d = q.lc[j] - q.lc[i], t = T[r.k]; t.m++; if (Math.abs(d) < r.w) t.in++; if (r.dir && d) { t.n++; if (Math.sign(d) === r.dir) t.ok++; } } }
+  return { t: B[n - 1][0] + 36e5, px: B[n - 1][4], R, T, days: Math.round((n - Math.max(500, n - 1000)) / (coin ? 24 : 17)) };
+}
+async function fcLoad(b, src) {
+  if (!b || src === "y") return; S.fcI = S.fcI || {}; const o = S.fcI[b], now = Date.now(); if (o && (o.busy || (o.r && o.r.t && now < o.r.t + 36e5 + 3000) || now - o.at < 25000)) return;
+  const e = S.fcI[b] = { at: now, busy: 1, r: o && o.r, err: 0 }; try { const a = await qxKl(b, "1h", "limit=1500"), t = Date.now(), B = a.filter(k => k[6] < t).map(k => [k[0], +k[1], +k[2], +k[3], +k[4], +k[5], +k[9]]); e.r = B.length ? fcRun(B, qxTy(b, src) === "币") : { short: 1 }; } catch (x) { e.err = 1; } e.busy = 0; if (S.tab === "qx") render();
+}
+const fcCl = t => { const h = fcHr(t), d = qxW(t).getUTCDate() !== qxW(Date.now()).getUTCDate(); return `${d ? "次日 " : ""}${h} 点`; };
+function fcGua(x, t) {   // 六爻：这个时辰生扶还是克制妻财
+  const C = qxGua(x.t, x.V).L.filter(l => l.kin === "妻财"); if (!C.length) return 0; const u = C.find(l => l.mv) || C.find(l => l.shi) || C[0], w = QX_WX[QX_Z[Math.floor((fcHr(t - 18e5) + 1) / 2) % 12]]; return w === u.wx || QX_SHENG[w] === u.wx ? 1 : QX_KE[w] === u.wx ? -1 : 0;
+}
+function fcBox(b, src, x) {
+  const nm = esc(cpKey(b)), T0 = `<h3 class="fc-h">接下来每个小时，涨还是跌？</h3>`; if (src === "y") return `${T0}<p class="ad-small">币安没有 ${nm} 的合约，算不了每个小时。</p>`; const o = (S.fcI || {})[b], r = o && o.r; if (!r) return `${T0}<p class="ad-small">${o && o.err ? "行情没读到，稍后自动重试。" : "正在计算…"}</p>`;
+  if (r.short) return `${T0}<p class="ad-small">${nm} 上市太短，数据不够算。</p>`; if (r.off) return `${T0}<p class="ad-small">周末股市休市，${nm} 的合约不按平时的规律走，周一早上 8 点后再看。</p>`;
+  const coin = qxTy(b, src) === "币", tb = ["BTC", "ETH"].includes(b) ? "big" : "alt", want = x ? x.h : 4, hk = want <= 8 ? want : 12, H = r.R.find(z => z.k === hk), hit = z => Math.round(FC_M.k[z.k][tb][3]), fp = v => v >= 1000 ? Math.round(v).toLocaleString("en-US") : px(v), rg = z => [fp(r.px * Math.exp(-z.w)), fp(r.px * Math.exp(z.w))], cold = z => { const q = r.T[z.k]; return q.n >= 30 && q.ok / q.n < .5; }, wd = z => !coin || !z.dir || cold(z) ? ["说不准", "z"] : z.dir > 0 ? ["偏涨", "u"] : ["偏跌", "d"], L = r.R.filter(z => coin || !fcOff(r.t + (z.k - 1) * 36e5)), t4 = r.T[hk], any = L.some(z => wd(z)[1] !== "z"), hw = wd(H);
+  return `${T0}<div class="fc-t ${hw[1]}"><div><span>到 ${fcCl(r.t + hk * 36e5)}（${hk} 小时后）</span><b>${hw[0]}</b><i>${hw[1] === "z" ? coin && H.dir && cold(H) ? "这个方法最近在它身上不灵，不硬猜" : "没有把握，不硬猜" : `以前同样情况，100 次对 ${hit(H)} 次`}</i></div><div><span>价格大概在</span><b class="n">${rg(H)[0]} ～ ${rg(H)[1]}</b><i>10 次大约有 8 次落在里面</i></div></div>
+  <div class="fc-g${x ? " g5" : ""}"><div class="hd"><span>到几点</span><span>比 ${fcHr(r.t)} 点</span><span>价格范围</span><span>动静</span>${x ? "<span>卦</span>" : ""}</div>${L.map(z => { const w = wd(z), a = rg(z), g = x ? fcGua(x, r.t + z.k * 36e5) : 0; return `<div class="${z.k === hk ? "me" : ""}"><span>${fcCl(r.t + z.k * 36e5)}</span><b class="${w[1]}">${w[0]}${w[1] === "z" ? "" : `<i>${hit(z)}%</i>`}</b><span>${a[0]} ～ ${a[1]}</span><span class="${z.m >= 1.25 ? "hot" : ""}">${z.m >= 1.25 ? "大" : z.m <= .85 ? "小" : "正常"}</span>${x ? `<span class="${g > 0 ? "u" : g < 0 ? "d" : "z"}">${g > 0 ? "涨" : g < 0 ? "跌" : "平"}</span>` : ""}</div>`; }).join("")}</div>
+  <p class="ad-small">以 ${fcHr(r.t)}:00 的价格 ${fp(r.px)} 为准，每到整点重算。${coin ? `方向看最近的走势和买卖量${any ? "；百分数是以前同样情况说对的比例，只比抛硬币好一点，不能单独拿来开仓" : "。现在没有一个小时有把握，所以都写说不准"}。` : "股票合约的方向测过，和抛硬币一样，所以只给价格范围。"}${x ? "最右一列是按这一卦每个时辰的生克算的，模拟 22 万次对 50%，只给你对照，不参与结论。" : ""}</p>
+  <p class="ad-small"><b>${nm} 最近约 ${r.days} 天对答案（${hk} 小时）：</b>价格落在范围里 ${Math.round(t4.in / t4.m * 100)}%${coin ? `；说偏涨 / 偏跌 ${t4.n} 次，${t4.n ? `对 ${t4.ok} 次（${Math.round(t4.ok / t4.n * 100)}%）` : "没有出手"}${cold(H) ? "，不到一半，所以这一档暂时不给方向" : ""}` : ""}。</p>`;
+}
 // ===== 跟单（2026-12-08）：Mac 上的「跟单提醒」程序每 30 秒查一次熬鹰资本带单号的公开下单记录 → Cloudflare 中转 copy-relay → 这里 =====
 // 他隐藏了当前持仓，这里的"他手上的仓位"是用他 60 天的下单记录推算的。推送走 Bark（Mac 程序直接发）。
 const COPY_URL = "https://copy-relay.yangsongjie521.workers.dev/copy";
