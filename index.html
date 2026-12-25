@@ -2550,6 +2550,11 @@ function aaSize(x) {
   const d = Math.abs(stop / ref - 1), cap = +S.prefs.capital || 1000, rk = aaRk(), loss = cap * rk / 100, L = Math.max(1, Math.floor(1 / (d + 0.01)));
   return { d, cap, rk, loss, L, U: Math.min(loss / d, cap * L) };
 }
+// 12-25：BTC 过去 24 小时要和信号同向。50 个币 2022-01～2026-10（去掉停手期）2812 笔：同向每笔 +0.41R，反向 322 笔 −0.07R，五年每年都更差；12 / 24 / 48 小时结论一样。自动下单程序用同一条
+function aaBtc24(t) {
+  const k = S.coins.BTC?.tf?.["4h"]?.k; if (!k || !k.c || !k.ts) return null; let i = k.ts.length - 1; while (i >= 0 && k.ts[i] + 144e5 > t + 12e4) i--;
+  return i < 6 || t - k.ts[i] > 6 * 36e5 ? null : k.c[i] / k.c[i - 6] - 1;
+}
 function aaDecide() {
   if (!S.aa) {
     if (!S.aaBusy) { S.aaBusy = true; loadAA().finally(() => { S.aaBusy = false; }); }
@@ -2570,7 +2575,8 @@ function aaDecide() {
     x.veto = !ab ? "" : long && L && L.sw ? "反弹做空正在空这个币" : !long && L && L.tr ? "唐奇安正在做多这个币" : "";
     x.boost = long && L ? [L.tr ? "唐奇安" : "", L.qx ? "双轨" : ""].filter(Boolean) : [];
     const want = BIGA == null ? 0 : BIGA || dDirA(x.b); x.ctr = want !== 0 && want !== x.side;
-    x.ok = ab && !x.veto;   // 12-06 复核后撤回大方向过滤：A/B 级里逆大方向的单反而更好（多 +4.04% vs 顺 +3.00%，空 +1.80% vs +0.36%；2025 年起也一样），打分里已经含 BTC 日线条件
+    x.btc24 = aaBtc24(x.t); x.btcx = ab && x.btc24 != null && x.side * x.btc24 <= 0;   // 12-25：BTC 过去 24 小时和信号反着走就不做
+    x.ok = ab && !x.veto && !x.btcx;   // 12-06 复核后撤回大方向过滤：A/B 级里逆大方向的单反而更好（多 +4.04% vs 顺 +3.00%，空 +1.80% vs +0.36%；2025 年起也一样），打分里已经含 BTC 日线条件
   }
   // 名额：先来先占（和回测一样，已在场的不让位）
   const stopped = x => !!(x.atr && x.n && x.side * (x.n - (x.px - x.side * 3 * x.atr)) <= 0);   // 12-22：已打到止损的不再占名额（和回测一致）
@@ -2580,6 +2586,7 @@ function aaDecide() {
     if (x.grade === "C") return ["w", "不做", "评分太低（历史平均约 0）"];
     if (x.grade === "X") return ["w", "不做", "冲突：" + (x.why || (x.herd ? "同时十几个币一起翻空" : long(x) ? "双轨死叉中" : "双轨金叉中"))];
     if (x.veto) return ["w", "先不进", x.veto + "（出信号后才变成冲突，已进的按止盈 / 保护价管理）"];
+    if (x.btcx) return ["w", "不做", `出信号时 BTC 过去 24 小时${x.btc24 >= 0 ? "涨" : "跌"}了 ${Math.abs(x.btc24 * 100).toFixed(1)}%，和${x.side > 0 ? "做多" : "做空"}反着走：历史上这种单平均不赚钱`];
     if (stopped(x)) return ["w", "已触及保护价", "没进的别进"];
     if (!x.slot) return ["w", "名额满", `已有 ${MAX} 个 A/B 在场，没进就别进`];
     if (x.atr && x.n && x.side * (x.n - (x.px - x.side * 3 * x.atr)) <= 0) return ["w", "已触及保护价", "没进的别进"];
@@ -4178,6 +4185,40 @@ function cpNorm(j) {
   if (!Array.isArray(j.leads)) return [j];
   return j.leads.map(L => ({ ...L, updatedAt: j.updatedAt, monitor: { ...(j.monitor || {}), ...(L.monitor || {}), pollSec: (j.monitor || {}).pollSec } }));
 }
+// ===== 12-25 大户雷达：Hyperliquid 公开仓位，只看不跟，不参与任何下单 =====
+// 地址来自使用者发的视频；keep = 方向能拿多久，太短的不用看它翻不翻
+const WH = [["HYPE 头号", "0x082e843a431aef031264dc232693dd710aedca88", "拿了一年多没卖，常抽钱走"], ["BTC 空头", "0x218a65e21eddeece7a9df38c6bbdd89f692b7da2", "250 多天只做空，哪天翻多才值得留意"], ["BTC 抄底", "0x5d2822d7cf7f3aeefa3b92826645b5838b75caca", "12-05 低位开的多单"], ["ETH 新户", "0xeeade075ad49c18774e0aee2443633389226ec4d", "刚来的新账户，会换币"], ["BTC 反手", "0xf17ee7727b73d356efcca6156f96e0be27de1332", "一天能翻 6 次，翻不翻都别当信号"], ["麻吉", "0x020ca66c30bec2c4fe3861a94e4db4a498a35872", "赚过 4500 多万美元，后来全亏光"]];
+const whU = v => { v = Math.abs(v); return v >= 1e8 ? (v / 1e8).toFixed(2) + " 亿" : v >= 1e4 ? Math.round(v / 1e4).toLocaleString("en-US") + " 万" : Math.round(v).toLocaleString("en-US"); };
+function whDiff(a, b) {   // 两次读到的仓位对比：a、b = {币: 数量}，变化不到 5% 的不算
+  const o = []; for (const c of new Set([...Object.keys(a), ...Object.keys(b)])) { const x = a[c] || 0, y = b[c] || 0; if (x === y) continue;
+    const s = v => v > 0 ? "多" : "空"; if (!x) o.push(`开${s(y)} ${c}`); else if (!y) o.push(`平掉 ${c} ${s(x)}单`); else if (x * y < 0) o.push(`${c} 翻${s(y)}`); else if (Math.abs(y / x - 1) >= 0.05) o.push(`${c} ${Math.abs(y) > Math.abs(x) ? "加" : "减"}仓 ${Math.round(Math.abs(y / x - 1) * 100)}%`); }
+  return o;
+}
+async function loadWhales() {
+  if (S.whBusy || Date.now() - (S.whAt || 0) < 60e3) return; S.whBusy = true;
+  try {
+    const R = await Promise.all(WH.map(async ([n, a]) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
+      try { const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "clearinghouseState", user: a }), signal: c.signal }); if (!r.ok) throw 0; const j = await r.json();
+        return { n, P: (j.assetPositions || []).map(z => z.position).map(p => { const q = +p.szi, v = Math.abs(+p.positionValue), m = v / Math.abs(q), l = p.liquidationPx == null ? null : +p.liquidationPx; return { c: p.coin, q, v, m, e: +p.entryPx, u: +p.unrealizedPnl, l, d: l ? Math.abs(l / m - 1) : null }; }).filter(p => p.q && p.v >= 1e5).sort((x, y) => y.v - x.v) }; }
+      catch (e) { return { n, err: 1 }; } finally { clearTimeout(t); } }));
+    let M = { last: {}, log: [] }; try { M = JSON.parse(localStorage.getItem("desk:whale") || "null") || M; } catch (e) { }
+    for (const w of R) { if (w.err) continue; const now = Object.fromEntries(w.P.map(p => [p.c, p.q])), was = M.last[w.n]; if (was) for (const x of whDiff(was, now)) M.log.push({ t: Date.now(), n: w.n, x }); if (!was || whDiff(was, now).length) M.last[w.n] = now; }
+    M.log = M.log.slice(-40); try { localStorage.setItem("desk:whale", JSON.stringify(M)); } catch (e) { }
+    if (R.every(w => w.err)) S.whErr = 1; else { S.whErr = 0; S.wh = R; S.whOk = Date.now(); } S.whLog = M.log;
+  } finally { S.whAt = Date.now(); S.whBusy = false; if (S.tab === "copy") render(); }
+}
+function whaleBox() {
+  loadWhales();
+  const hd = adSection("大户雷达", "链上 6 个大户的公开仓位，每分钟更新，离爆仓最近的排最上面。只能看到他们在 Hyperliquid 上的单");
+  if (!S.wh) return `${hd}<section class="ad-panel">${S.whErr ? "暂时读不到大户仓位，一分钟后自动再试。" : "正在读取…"}</section>`;
+  const near = w => w.P && w.P.length ? Math.min(...w.P.map(p => p.d ?? 9)) : 99, note = Object.fromEntries(WH.map(z => [z[0], z[2]])), L = S.wh.slice().sort((a, b) => near(a) - near(b));
+  const big = L.flatMap(w => (w.P || []).filter(p => p.d != null && p.d < 0.05 && p.v >= 2e7).map(p => `${w.n} 的 ${whU(p.v)}美元 ${p.c} ${p.q > 0 ? "多" : "空"}单，再${p.q > 0 ? "跌" : "涨"} ${(p.d * 100).toFixed(1)}% 就爆仓`));
+  const rows = L.map(w => { const ev = (S.whLog || []).filter(x => x.n === w.n).at(-1), nm = `<td><b>${w.n}</b><div class="ad-small">${note[w.n]}</div></td>`, act = `<td>${ev ? `${esc(ev.x)}<div class="ad-small">${cpAgo(ev.t)}看到</div>` : `<span class="ad-small">还没看到变化</span>`}</td>`;
+    if (w.err) return `<tr>${nm}<td colspan="3" class="ad-small">这次没读到</td>${act}</tr>`; if (!w.P.length) return `<tr>${nm}<td colspan="3">空仓</td>${act}</tr>`;
+    return w.P.slice(0, 3).map((p, i) => `<tr>${i ? "<td></td>" : nm}<td class="num">${p.d == null ? "—" : `<b${p.d < 0.1 ? ` style="color:var(--red)"` : ""}>${(p.d * 100).toFixed(1)}%</b><div class="ad-small">爆仓价 ${px(p.l)}</div>`}</td><td><b class="${p.q > 0 ? "up" : "down"}">${p.q > 0 ? "做多" : "做空"} ${esc(p.c)}</b><div class="ad-small">${whU(p.v)}美元 · 开仓价 ${px(p.e)}</div></td><td class="num ${dir(p.u)}">${p.u >= 0 ? "+" : "−"}${whU(p.u)}</td>${i ? "<td></td>" : act}</tr>`).join(""); }).join("");
+  return `${hd}<section class="ad-panel">${big.length ? `<div class="cp-mon off"><b>⚠ 小心插针：</b>${big.map(esc).join("；")}。这种单爆掉会瞬间砸价，别在附近追单。</div>` : ""}<p><b>只看，不跟。</b>这几个人是按"以前很准"挑出来的，没有历史数据能证明跟着做会赚；翻车的也有。用处是提前知道哪里容易插针。</p>
+    <div class="ad-table-scroll"><table class="ad-table"><thead><tr><th>大户</th><th>离爆仓还有</th><th>仓位</th><th>浮动盈亏（美元）</th><th>最近动作</th></tr></thead><tbody>${rows}</tbody></table></div><p class="ad-small">${cpAgo(S.whOk)}读到${S.whErr ? "（刚才这次没读到，显示的是上一次）" : ""}。「最近动作」只记你开着这个网页时看到的变化。</p></section>`;
+}
 async function loadCopy() {
   try { const j = await getJSON(COPY_URL + "?t=" + Date.now(), 12000); S.copy = j && !j.empty ? j : null; S.copyLeads = cpNorm(S.copy); S.copyErr = null; }
   catch (e) { S.copyErr = "跟单数据暂时没读到（网络慢），30 秒后自动再试。"; }
@@ -4298,13 +4339,12 @@ function nmV(c, p) {
     [mins >= NM.min, `拿满 1 小时`, mins >= NM.min ? `已经 ${mins < 2880 ? (mins / 60).toFixed(1) + " 小时" : (mins / 1440).toFixed(1) + " 天"}` : `才 ${Math.floor(mins)} 分钟，${hm(p.openedAt + NM.min * 6e4).slice(0, 5)} 才满`],
     [g != null && g > 0, `价格比他的开仓价好（他先赚着）`, g == null ? "等价格" : `开仓价 ${px(op)}，现价 ${px(now)}，${g > 0 ? "赚" : "亏"} ${Math.abs(g * 100).toFixed(2)}%`],
     [g != null && g <= NM.hi, `没跑远（超过 1% 不追）`, g == null ? "等价格" : g > NM.hi ? `已经跑了 ${(g * 100).toFixed(2)}%` : "没跑远"],
-    [p.notional <= NM.cap, `这个仓位不超过 100 万U`, `现在约 ${cpU(p.notional)}`],
     [lev != null && lev <= NM.lev, `他全部仓位不超过账户 10 倍`, lev == null ? "读不到账户" : `现在 ${lev.toFixed(1)} 倍${lev > NM.lev ? "，随时可能爆仓" : ""}`]];
   const go = ck.every(x => x[0]), U = (+S.prefs.capital || 1000) * aaRk() / 100 / NM.stop, sp = now ? now * (1 - sg * NM.stop) : null;
-  const hard = !ck[3][0] || !ck[4][0];
+  const hard = !ck[3][0];   // 12-25：使用者要求 5 条改 4 条，去掉「这个仓位不超过 100 万U」（重算 171 笔：去掉它几乎没变，46 笔 72% +57.7% 对 41 笔 73% +56.2%）
   const w = go ? "可以小仓跟" : hard ? "不能跟" : !ck[0][0] ? "先等" : g == null ? "等价格" : g <= 0 ? "不能跟，等回本" : "别追，等回来";
   const txt = go ? `开${D} <b>${U.toFixed(0)} U</b>（仓位价值），杠杆不超过 ${NM.maxLev} 倍、逐仓；保险止损 <b>${px(sp)}</b>（反向 12%）；他平你就平。`
-    : hard ? `${!ck[4][0] ? `他总仓位是账户的 ${lev == null ? "?" : lev.toFixed(1)} 倍` : ""}${!ck[4][0] && !ck[3][0] ? "，" : ""}${!ck[3][0] ? "这个仓位已经超过 100 万U" : ""}，先不碰${g != null && g <= 0 ? `；而且他这单还亏着` : ""}。`
+    : hard ? `他总仓位是账户的 ${lev == null ? "?" : lev.toFixed(1)} 倍，先不碰${g != null && g <= 0 ? `；而且他这单还亏着` : ""}。`
     : !ck[0][0] ? `${hm(p.openedAt + NM.min * 6e4).slice(0, 5)}（马尼拉）以后再看。` : g == null ? "价格读到后自动判断。" : g <= 0 ? `要等价格${sg > 0 ? "涨回" : "跌回"} <b>${px(op)}</b> ${sg > 0 ? "以上" : "以下"}。` : `等它${sg > 0 ? "跌回" : "涨回"} <b>${px(op * (1 + sg * NM.hi))}</b> 以内。`;
   return { go, w, txt, ck, g, op, lev, k: go ? "good" : hard || (g != null && g <= 0 && ck[0][0]) ? "bad" : "warn", stop: sp, U, now, sg };
 }
@@ -4329,15 +4369,14 @@ function nmSay(c, p) {
   if (!v.ck[0][0]) return { v, k: "warn", w: "先等", why: "他刚开仓，很多单几分钟就平了。", wait: `${hm(p.openedAt + NM.min * 6e4).slice(0, 5)} 以后再看` };
   if (v.g == null || v.lev == null) return { v, k: "warn", w: "读取中", why: "价格或他的账户还没读到，几秒后自动更新。", wait: "" };
   const W = [], Y = [];
-  if (!v.ck[4][0]) { Y.push(`他借得太多：全部仓位是他账户的 ${v.lev.toFixed(0)} 倍，随时可能爆仓`); W.push(`他总仓位降到账户 ${NM.lev} 倍以内`); }
-  if (!v.ck[3][0]) { Y.push(`这一单太重（${cpU(p.notional)}），他这么重的单最容易大亏`); W.push("这一单降到 100 万U 以内"); }
+  if (!v.ck[3][0]) { Y.push(`他借得太多：全部仓位是他账户的 ${v.lev.toFixed(0)} 倍，随时可能爆仓`); W.push(`他总仓位降到账户 ${NM.lev} 倍以内`); }
   if (v.g <= 0) { Y.push(`他这单还亏着`); W.push(`价格${v.sg > 0 ? "涨回" : "跌回"} ${px(v.op)}`); }
   else if (v.g > NM.hi) { Y.push(`价格已经跑了 ${(v.g * 100).toFixed(1)}%，现在进是追`); W.push(`价格${v.sg > 0 ? "跌回" : "涨回"} ${px(v.op * (1 + v.sg * NM.hi))}`); }
   return { v, k: "bad", w: "不跟", why: Y[0] + "。" + (Y.length > 1 ? `另外：${Y.slice(1).join("；")}。` : ""), wait: W.join("，并且") };
 }
 function nmCard(c, p, compact) {
   const x = nmSay(c, p), v = x.v, r = nmRbOf(p), own = Object.keys(S.fills).some(k => { const [b, z, t] = k.split("|"); return z === "cp" && S.follow[k] === 1 && !S.fills[k].exitT && cpKey(b) === cpKey(p.base) && t.startsWith(`${NM_PID}-${p.dir}-`); });
-  return `<div class="nm-a a-${x.k}"><div class="t"><b>${esc(p.base)} 做${cpD(p.dir)}</b><span class="big">${x.w}</span></div><p class="nm-n">${(n => n === 5 ? `<b class="up">5 条全绿，可以跟</b>` : `5 条绿了 ${n} 条，<b>全绿才跟</b>${r && r.fresh ? "。现在这个是<b>反弹提醒</b>，单独一条规则，不看这 5 条" : ""}`)(v.ck.filter(q => q[0]).length)}</p><p>${x.why}</p>${x.wait ? `<p class="wh">什么时候能跟：${x.wait}。</p>` : ""}${own ? `<p class="wh"><b>你已经买了这单</b>：不用因为写着「${x.w}」就平，按你的止损，他平你平，不加仓。</p>` : ""}
+  return `<div class="nm-a a-${x.k}"><div class="t"><b>${esc(p.base)} 做${cpD(p.dir)}</b><span class="big">${x.w}</span></div><p class="nm-n">${(n => n === 4 ? `<b class="up">4 条全绿，可以跟</b>` : `4 条绿了 ${n} 条，<b>全绿才跟</b>${r && r.fresh ? "。现在这个是<b>反弹提醒</b>，单独一条规则，不看这 4 条" : ""}`)(v.ck.filter(q => q[0]).length)}</p><p>${x.why}</p>${x.wait ? `<p class="wh">什么时候能跟：${x.wait}。</p>` : ""}${own ? `<p class="wh"><b>你已经买了这单</b>：不用因为写着「${x.w}」就平，按你的止损，他平你平，不加仓。</p>` : ""}
     ${x.k === "good" ? "" : `<div class="srow">${qxBtn(p.base, v.sg || (p.dir === "LONG" ? 1 : -1), "跟单 " + c.lead.name, x.w)}</div>`}
     ${x.k === "good" ? `<div class="srow">${qxBtn(p.base, v.sg, "跟单 " + c.lead.name, x.w)}<a class="aa-go" href="${cpBin(p.base)}" target="_blank" rel="noopener">去币安开${cpD(p.dir)} ${esc(p.base)}USDT ›</a></div>${v.now ? acBtn(cpKeyOf(c, { base: p.base, dir: p.dir, t0: p.openedAt }), p.base, v.sg, v.now, v.stop, v.U, c.lead.name) : ""}` : ""}
     ${compact ? "" : `<p class="wh">${md(p.openedAt)} 开 · 他的均价 ${px(p.avg)}</p><ul class="nm-ck">${v.ck.map(q => `<li class="${q[0] ? "y" : "n"}"><b>${q[0] ? "✓" : "✗"} ${q[1]}</b><span>${q[2]}</span></li>`).join("")}</ul>${nmRbLine(p)}`}</div>`;
@@ -4355,12 +4394,12 @@ function nmBox() {
   const p7 = (c.perf || {})["7D"], head = nmHead(c);
   const tr = (a, hi) => `<tr${hi ? ' class="sel"' : ""}>${a.map((x, i) => `<td${i ? ' class="num"' : ""}>${x}</td>`).join("")}</tr>`;
   return `${NM_CSS}
-  ${adSection("Nomal_Trader：现在能不能跟", "每一单 5 条全绿才跟；价格每 20 秒更新，答案自动变")}<section class="ad-panel nm-w">
+  ${adSection("Nomal_Trader：现在能不能跟", "每一单 4 条全绿才跟；价格每 20 秒更新，答案自动变")}<section class="ad-panel nm-w">
     <p class="nm-h h-${head[0]}"><b>${head[1]}</b></p>${(c.positions || []).map(p => nmCard(c, p, false)).join("")}
     <h3>怎么跟</h3><ol class="c2-rules">
       <li><b>等 1 小时</b>：他开仓后先不动，很多单几分钟就平了。</li>
       <li><b>满 1 小时，价格比他的开仓价好才进</b>，而且没跑远（1% 以内）。他还亏着就继续等，等不到就不做。</li>
-      <li><b>他加仓，你不加</b>。这个仓位超过 100 万U、或者他全部仓位超过账户 10 倍，都不新跟。</li>
+      <li><b>他加仓，你不加</b>。他全部仓位超过账户 10 倍，不新跟。</li>
       <li><b>他平你平，他减你减</b>，不自己定时间。</li>
       <li><b>杠杆最多 3 倍、逐仓</b>，另挂 12% 保险止损。</li></ol>
     ${nmRbBox(c)}
@@ -4622,7 +4661,7 @@ function antPage() {
 function copyPage() {
   const Ls = S.copyLeads || [];
   const head = `${headerHTML(Ls.length > 1 ? `跟单 · ${Ls.length} 个带单员` : "跟单 · " + esc(((Ls[0] || {}).lead || {}).name || "熬鹰资本"))}${CP_CSS}${CP_CSS2}${CP_CSS3}`;
-  if (!Ls.length) return `${head}<section class="ad-panel">${S.copyErr ? esc(S.copyErr) : S.copyAt ? "还没收到 Mac 跟单程序的数据：确认 Mac 上已经装好「跟单提醒」并且开着。" : "正在读取…"}</section>`;
+  if (!Ls.length) return `${head}<section class="ad-panel">${S.copyErr ? esc(S.copyErr) : S.copyAt ? "还没收到 Mac 跟单程序的数据：确认 Mac 上已经装好「跟单提醒」并且开着。" : "正在读取…"}</section>${whaleBox()}`;
   const sel = Ls.find(L => cpPid(L) === S.copySel) || Ls[0], c = sel;
   const pos = c.positions || [], acts = c.actions || [], perf = c.perf || {};
   const todoAll = cpTodoAll(Ls).filter(s => !nmPos(s));   // Nomal 的开仓 / 加仓看最上面那块，这里只留减仓、平仓
@@ -4644,6 +4683,7 @@ function copyPage() {
   return `${head}${cpMonLine(cpTop())}
     ${nmBox()}
     ${adSection("要处理的", (Ls.length > 1 ? "所有带单员放在一起，新的在上面。" : "") + "每下一单就出一张卡片：开仓 → 跟不跟；加仓 → 加不加；减仓 → 卖多少；平仓 → 全部走。Mac 程序还会盯价格：跑远了又回到他均价附近推「可以进」，往反方向走远推「可能快止损」")}<section class="ad-panel">${todoAll.length ? todoAll.map(s => cpSigCard(s, false)).join("") : `<p>现在没有要处理的。带单员下次下单会推送到手机，这里同时出卡片。</p>`}</section>
+    ${whaleBox()}
     ${ov}
     ${Ls.length > 1 ? adSection("单个带单员", "选一个人看他手上的仓位、提醒记录和战绩") + `<section class="ad-panel">${chips}${(c.monitor || {}).lastErr ? `<div class="cp-mon off"><b>● 这个人读取出错</b> · ${esc(c.monitor.lastErr)}</div>` : ""}</section>` : ""}
     ${ps.length ? `${adSection(`${nm} 手上的仓位`, "由下单记录推算（带单员在币安隐藏了持仓）；现价每 20 秒更新")}<section class="ad-panel">${cpPid(c) === NM_PID ? `<p>他手上的仓位和能不能跟，见上面「Nomal_Trader：现在能不能跟」。</p>` : ps.map(p => cpPosCard(p, c, false)).join("")}</section>` : ""}
