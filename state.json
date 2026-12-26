@@ -210,7 +210,8 @@
   "ETH|swing|1798200000000|开空",
   "ETH|swing|1798200000000|skip",
   "BCH|swing|1798200000000|开空",
-  "BCH|swing|1798200000000|skip"
+  "BCH|swing|1798200000000|skip",
+  "DOT|qx|1798257600000|平多"
  ],
  "swing": {
   "BTC": {
