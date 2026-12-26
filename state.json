@@ -211,7 +211,10 @@
   "ETH|swing|1798200000000|skip",
   "BCH|swing|1798200000000|开空",
   "BCH|swing|1798200000000|skip",
-  "DOT|qx|1798257600000|平多"
+  "DOT|qx|1798257600000|平多",
+  "AVAX|qx|1798272000000|平多",
+  "LTC|qx|1798272000000|平多",
+  "FIL|qxe|1798272000000|平多"
  ],
  "swing": {
   "BTC": {
@@ -271,7 +274,7 @@
  "health": {
   "short": "green",
   "trend": "green",
-  "qx": "green"
+  "qx": "yellow"
  },
  "trendInit": 1,
  "v4": 1,
