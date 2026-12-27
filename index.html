@@ -407,6 +407,10 @@ nav button[aria-current="page"] {color:#e5f2ff;background:#1c324c;box-shadow:ins
 .sm-fd{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:12px 16px;margin:18px 0}.sm-fd>summary{cursor:pointer;font-weight:650;line-height:1.7}.sm-fd>summary .ad-small{font-weight:400;margin-left:10px}.sm-fd[open]>summary{margin-bottom:10px}
 .sm-g{display:flex;gap:14px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.sm-g:first-child{border-top:0;padding-top:0}.sm-g>b{flex:0 0 58px;font-size:15px;color:#e0a030}.sm-g>div{display:flex;flex-wrap:wrap;gap:7px}.sm-g button{border:1px solid var(--line);background:none;border-radius:8px;padding:6px 11px;font-size:13.5px;font-weight:600;cursor:pointer}.sm-g i{font-style:normal;font-weight:600;margin-left:3px}
 .sm-nw2{margin-top:18px}
+.sm-oh{align-items:baseline}.sm-oh .sm-hd{margin:0 0 8px}.sm-no{margin:0;font-size:14px;line-height:1.7}.sm-nt{margin:16px 0 8px;font-weight:650;font-size:14.5px}.sm-nt .ad-small{font-weight:400;margin-left:8px}
+.sm-op{display:flex;flex-wrap:wrap;gap:8px}.sm-op button{border:1px solid var(--line);background:var(--sunk);border-radius:11px;padding:9px 14px;cursor:pointer;text-align:left;line-height:1.4}.sm-op b{display:block;font-size:15.5px;font-weight:700}.sm-op small{color:var(--muted);font-size:12.5px}.sm-op .go{border-color:var(--green);border-width:2px}.sm-op .go b{color:var(--green);font-size:17px}.sm-op button[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px}
+.sm-ask{border-top:1px solid var(--line);margin-top:18px;padding-top:2px}
+.sm-pt{margin:12px 0 4px}.sm-pt p{margin:0 0 6px;font-weight:650;font-size:14px}.sm-pt p .ad-small{font-weight:400;margin-left:8px}.sm-pt>div{display:flex;align-items:center;gap:12px;font-size:13px;margin:5px 0;max-width:460px}.sm-pt span{flex:0 0 74px;color:var(--muted)}.sm-pt p span{color:var(--muted)}.sm-pt i{flex:1;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}.sm-pt u{display:block;height:100%;background:#386dc0;border-radius:4px}.sm-pt b{flex:0 0 26px;text-align:right;font:600 14px var(--num)}
 </style>
 </head>
 <body>
@@ -1544,6 +1548,7 @@ function todoBox(asParts) {
   go.sort((x, y) => (noGo(x) - noGo(y)) || (isChase(x.v) - isChase(y.v)) || (hfac(y.sys) - hfac(x.sys)) || (gr(x) - gr(y)) || (y.fresh - x.fresh) || (y.score - x.score));
   // 12-22：不是 A 级的反弹做空以前也排在「现在可以开」里（写着"观察·不开"），容易看错，挪到「不做的」
   const skipL = asParts ? go.filter(noGo) : []; for (const z of skipL) go.splice(go.indexOf(z), 1);
+  if (asParts) S.goL = go.map(x => ({ b: x.b, sys: x.sys, side: x.sys === "trend" || x.sys === "qx" ? 1 : -1, ctr: x.sys === "trend" && marketState().kind === "bear" }));
   let rank = 0;
   const sys = x => `<span class="chip sys">${SYSN[x.sys]}</span>`, sec = [], P = {};
   if (exit.length) (P.exit = `<h3 class="t-exit">该平仓</h3>${exit.map(x => {
@@ -4441,10 +4446,12 @@ function smLine(b, d, avg) { const v = smHold(b, d, avg, 1); return v[0] === "ba
 // ===== 系统自己怎么看这个币 =====
 // 有信号就听系统的：AlgoAlpha A、B 级空单，出信号时一天已经跌 8% 以上的 383 笔，赢 58%，平均每笔 +1.8%（全部 1,598 笔 +1.1%），没有更差，所以"别追空"不拦它。50 个主流币，2022-07～2026-10
 const smAA = () => S.aaBusy || S.aa && !S.aaErr && Date.now() - S.aaAt < 55e3 ? null : (S.aaBusy = true, loadAA().finally(() => { S.aaBusy = false; }));
-const smRow1 = b => (S.aaRows || []).find(x => x.b === cpKey(b) && x.side), smSame = (b, d) => { const x = smRow1(b); return !!(x && x.side === d && /^[AB]$/.test(x.grade || "") && x.vd && /^[sp]$/.test(x.vd[0])); };
-function smSig(b) {   // → { lv, side, src } lv：held 程序已经开着 / yes 强 / weak 弱 / hold 过了进场时间 / none / nocov / split / load / error
+const smRow1 = b => (S.aaRows || []).find(x => x.b === cpKey(b) && x.side), smSame = (b, d) => { const x = smRow1(b); return !!(x && x.side === d && /^[AB]$/.test(x.grade || "") && Date.now() - x.t < 864e5 && x.vd && /^[sp]$/.test(x.vd[0])); };
+function smSig(b) {   // → { lv, side, src } lv：held 程序已经开着 / yes 强 / near 打过分、没到门槛 / weak 弱 / hold 过了进场时间 / none / nocov / split / load / error
   const k = cpKey(b), P = S.at ? (S.at.pos || []).filter(p => atB(p.s) === k) : []; if (P.length) return { lv: "held", side: P.every(p => p.d === P[0].d) ? P[0].d : 0 };
+  const c = smCand(k); if (c && c.ok && !c.old && !c.did) return { lv: "yes", side: c.d, src: c.src, c };
   const q = qxSig(k, ""), L = qxSigs() || [], z = L.find(s => s.b === k && s.lv === q.lv && (!q.side || s.side === q.side)) || {};
+  if (c && !c.ok && q.lv !== "yes") return { lv: "near", side: c.d, src: c.src, c };
   return { lv: q.lv, side: q.side || z.side || 0, src: /^Nomal/.test(z.txt || "") ? "nm" : z.gr ? "aa" : "stk" };
 }
 function smAct(b, R) {   // → [颜色, 大字, 接下来怎么办, 系统有没有在做, 附一行]：一个币只给一句
@@ -4453,13 +4460,14 @@ function smAct(b, R) {   // → [颜色, 大字, 接下来怎么办, 系统有�
   if (q.lv === "held") return ["ok", q.side ? `程序已经在做${D}` : "程序手上多空都有", `止损它自己管，你不用动。${more}`, 1, ""];
   if (q.lv === "yes") {
     const x = smRow1(b), card = q.src === "nm" ? "「跟单」页" : "「AA 信号」页", why = q.src === "nm" ? `Nomal_Trader 的${D}单可以跟` : q.src === "stk" ? "美股日线刚出买入信号" : "有强信号";
+    if (q.c && q.c.r) return ["ok", `可以做${D}`, `${opN(q.src)}信号${q.c.s != null ? `，${opP(q.c.s)} 分，过了门槛` : ""}。程序没开：${esc(q.c.r.split("：").at(-1))}。想自己开：小仓，止损 ${px(q.c.stop)}。`, 1, ""];
     if (q.src === "stk" || !st) return ["ok", `可以做${D}`, `${why}。仓位和止损照${card}的卡片。`, 1, ""];
     const tail = st[0] === "ok" ? `自动下单会自己处理。${more}` : S.at.stop && !/没报数据/.test(st[1]) ? `但自动下单现在不开新单：${esc(S.at.stop.replace(/。$/, ""))}。` : st[0] === "bad" ? `但${esc(st[1])}，先去电脑上看一眼。` : "自动下单的状态正在更新。";
-    return ["ok", `系统要做${D}`, `${why}，${tail}`, 1, q.src === "aa" && x ? atAA(x) : ""];
+    return ["ok", `系统要做${D}`, `${why}，${tail}`, 1, q.src === "aa" && x && !q.c ? atAA(x) : ""];
   }
   const a = R.L && R.L[0] === "bad", z = R.H && R.H[0] === "bad", no = a && z ? "两边都别碰" : a ? "尤其别追多" : z ? R.c < 0 ? "尤其别追空" : "尤其别空" : "";
   if (q.lv === "load") return [R.k === "warn" ? "warn" : "na", R.k === "warn" ? R.t : "正在看…", "正在读系统的信号。", 0, ""];
-  const why = { weak: `系统有做${D}信号，但历史上这种几乎不赚，不做不可惜。`, hold: `系统的做${D}信号已经过了进场时间，没进的别进。`, none: "系统现在没有能做的信号。", split: "系统的信号多空打架。", error: "系统的信号没读到，先当没有。" }[q.lv] || `系统没盯 ${esc(k)}，没有信号。`;
+  const why = { near: q.c ? `${opN(q.src)}出了做${D}信号，${opP(q.c.s)} 分，${q.c.need && q.c.s < q.c.need ? `没到 ${opP(q.c.need)} 分的门槛` : esc(q.c.r) || "没过规则"}。` : "", weak: `系统有做${D}信号，但历史上这种几乎不赚，不做不可惜。`, hold: `系统的做${D}信号已经过了进场时间，没进的别进。`, none: "系统现在没有能做的信号。", split: "系统的信号多空打架。", error: "系统的信号没读到，先当没有。" }[q.lv] || `系统没盯 ${esc(k)}，没有信号。`;
   const own = S.at ? (S.at.own || []).filter(p => atB(p.s) === k) : [], mine = own.length ? `你手上那张${own.length === 1 ? own[0].d > 0 ? "多单" : "空单" : ""}照原来的止损走，别加仓。` : "";
   return [no ? "warn" : "na", no ? `先不做，${no}` : "先不做", why + (mine || R.p), 0, ""];
 }
@@ -4473,7 +4481,7 @@ async function smDet(b) {
   const [o, L, h] = await Promise.all([g("overview?symbol=" + s), g(`details/list?symbol=${s}&page=1&rows=50&timeRange=ALL&sortingField=POSITION&sortingOrder=DESC`), g(`details/stats?symbol=${s}&timeRange=1h`)]); if (S.smQ !== b) return;
   const A = L && L.data || [], P = A.filter(x => x.topTraderId); S.smD = { b, o: o && o.data, h: h && h.data, L: P, n: Math.max(P.length, (+(L && L.total) || 0) - (A.length - P.length)), at: Date.now() }; render();
 }
-document.addEventListener("click", e => { const b = e.target.closest("[data-sm]"); if (!b) return; if (b.dataset.sm === "?") { const i = document.querySelector("[data-sm-in]"), v = i && i.value; if (i) i.blur(); smAsk(v); } else { smAsk(b.dataset.sm); if (!b.closest(".sm-chips")) window.scrollTo(0, 0); } });
+document.addEventListener("click", e => { const b = e.target.closest("[data-sm]"); if (!b) return; if (b.dataset.sm === "?") { const i = document.querySelector("[data-sm-in]"), v = i && i.value; if (i) i.blur(); smAsk(v); } else { const far = !b.closest(".sm-chips"); smAsk(b.dataset.sm); const c = document.querySelector(".sm-c"); if (far && c) window.scrollTo(0, Math.max(0, c.getBoundingClientRect().top + window.scrollY - 90)); } });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches("[data-sm-in]")) { const v = e.target.value; e.target.blur(); smAsk(v); } });
 const smP0 = w => Math.round(w * 100), smBar = (w, c = "") => `<div class="sm-bar ${c}" role="img" aria-label="多 ${smP0(w)}%，空 ${100 - smP0(w)}%"><i style="width:${(w * 100).toFixed(1)}%"></i><i style="width:${((1 - w) * 100).toFixed(1)}%"></i></div>`;
 function smFund(b) {   // 资金费：现在是谁付给谁
@@ -4484,13 +4492,53 @@ function smCard() {
   const R = smRule(b), r = smOf(b), D = S.smD && S.smD.b === b ? S.smD : null, o = D && D.o, h = D && D.h, f = (S.smF || {})[cpKey(b)], win = (a, n) => a != null && n ? `，${Math.round(a / n * 100)}% 的人在赚` : "", net = (v, t) => Math.abs(v) < 1e3 ? "" : `<span>${t} <b class="${dir(v)}">净${v > 0 ? "买" : "卖"} ${smU(Math.abs(v))}</b></span>`, h1 = h ? (+h.longPositions || 0) - (+h.shortPositions || 0) : 0;
   const V = smAct(b, R), row = (t, v) => `<div class="k-${v[0]}"><small>想做${t}</small><b>${v[1]}</b><p>${v[2]}</p></div>`, side = (t, w, sub) => `<div><small>${t}</small>${w == null ? `<p class="ad-small">${sub}</p>` : `${smBar(w)}<div class="srow"><b class="up">${smP0(w)}% 在做多</b><b class="down">${100 - smP0(w)}% 在做空</b></div>`}</div>`;
   return `<div class="sm-c"><div class="srow"><b class="nm">${esc(R.x ? R.x.b : b)}</b><span class="sm-px">${R.x ? px(R.x.p) : r ? px(r.px) : ""}${R.c != null ? ` <b class="${dir(R.c)}">24 小时${smCh(R.c)}</b>` : ""}</span></div>
-    <div class="sm-v k-${V[0]}"><b>${V[1]}</b><p>${V[2]}</p>${V[4]}</div>${R.L && !V[3] ? `<div class="sm-say">${row("多", R.L)}${row("空", R.H)}</div>` : ""}
-    ${cpKey(b) === "ANT" ? "" : `<details class="dk" data-k="sm-dt"><summary>散户和聪明钱站哪边<span class="ad-small">不用看，跟着做、反着做都不赚</span></summary>
+    <div class="sm-v k-${V[0]}"><b>${V[1]}</b><p>${V[2]}</p>${V[4]}</div>${cpKey(b) === "ANT" ? "" : smParts(smCand(b))}${R.L && !V[3] ? `<div class="sm-say">${row("多", R.L)}${row("空", R.H)}</div>` : ""}
+    ${cpKey(b) === "ANT" ? "" : `<details class="dk" data-k="sm-dt"><summary>散户和聪明钱站哪边<span class="ad-small">单看它不能开单，两样都已经算进打分</span></summary>
     <div class="sm-2b">${side("散户，按人数", R.g, S.gl && S.gl[cpKey(b)] && Date.now() - S.gl[cpKey(b)].at > 2e3 ? "没读到散户人数" : "正在读取…")}${side("聪明钱，按金额", r && r.n >= SM_MIN[0] && r.u >= SM_MIN[1] ? r.w : null, r ? "人太少，没参考" : S.sm ? "没有聪明钱在做" : S.smErr || "正在读取…")}</div>
     ${smFund(b)}${r ? `
     <div class="sm-two"><div><b class="up">多 ${smP0(r.w)}%</b> <span class="num">${smU(r.uL)}</span><br>${r.nL} 人${o ? win(o.longProfitTraders, o.longTraders) : ""}<span class="l">均价 <span class="num">${px(r.aL)}</span></span><span class="l">平均<b class="${dir(r.pL)}" style="font-size:14px">${smPL(r.pL)}</b></span></div><div><span class="num">${smU(r.uS)}</span> <b class="down">空 ${100 - smP0(r.w)}%</b><br>${r.nS} 人${o ? win(o.shortProfitTraders, o.shortTraders) : ""}<span class="l">均价 <span class="num">${px(r.aS)}</span></span><span class="l">平均<b class="${dir(r.pS)}" style="font-size:14px">${smPL(r.pS)}</b></span></div></div>
     ${h1 || f ? `<div class="sm-f">${net(h1, "最近 1 小时")}${f ? net(f, "24 小时") : ""}</div>` : ""}
     ${D && D.L.length ? `<p class="ad-small" style="margin:10px 0 2px">公开仓位的交易员 ${D.n} 个${D.n > 15 ? "，这里是最大的 15 个" : "，按仓位大小排"}</p><table class="sm-t"><tbody>${D.L.slice(0, 15).map(x => { const d = x.side === "BUY" ? 1 : -1, e = +x.avgEntryPrice; return `<tr><td><a href="https://www.binance.com/zh-CN/smart-money/profile/${esc(x.topTraderId)}" target="_blank" rel="noopener">${esc(x.traderName || "匿名")}</a></td><td class="${d > 0 ? "up" : "down"}">${d > 0 ? "多" : "空"} <span class="num">${smU(+x.currentPositions)}</span></td><td class="num">均价 ${px(e)}<div class="ad-small ${dir(d * (r.px / e - 1))}">${smPL(d * (r.px / e - 1))}</div></td><td class="num hm">${cpAgo(x.lastTradeTime)}动过</td></tr>`; }).join("")}</tbody></table>` : ""}` : ""}</details>`}</div>`;
+}
+// ===== 最上面一排：几十个币里现在能做的；没有就列最接近的 =====
+// 分数是电脑上的打分模型给的（每 4 小时扫一遍成交额前 50 的币，加上 AlgoAlpha 盯的），门槛和自动下单用同一个；再加网页自己的三条线、带单员刚开的单
+// 晚 8 小时以内进，历史成绩和马上进差不多（2023-01～2026-10，滚动打分）；超过 8 小时、或者已经顺着走了 1 倍波动，就不列了
+const OP_N = { aa: "AlgoAlpha", own: "自研打分", reb: "反弹做空", short: "反弹做空", trend: "日线趋势", qx: "双轨", qxs: "双轨做空", stk: "美股日线" }, opP = s => Math.floor(s * 100 + 1e-6), opN = k => OP_N[k] + (/[A-Za-z]$/.test(OP_N[k]) ? " " : "");
+function smCands() {   // S.at.cand 一行：[币, 合约, 方向, 线, 分, 币自己, 大盘, 大户对散户, 信号价, 止损距离, 几点出的, 门槛, 程序怎么处理的]
+  const now = Date.now(), O = []; for (const z of S.at && S.at.cand || []) {
+    const [c, , d, src, s, a, m, w, p, sd, t, need, r] = z, k = cpKey(c), x = S.mv && S.mv[k], n = x ? x.p : null, mv = n && p && sd ? d * (n / p - 1) / (sd / 3) : 0, h = (now - t) / 36e5; if (k === "ANT" || h > 12 || mv < -3) continue;
+    const ok = src === "reb" || s >= need && !/反着走|和大方向相反|级不做/.test(r || ""), did = /已下单/.test(r || ""), old = h > 8 || mv > 1;
+    O.push({ b: k, d, src, s, need, part: a == null ? null : [a, m, w], t, h, mv, ok, did, old, r: r || "", stop: p && sd ? p * (1 - d * sd) : null });
+  }
+  return O.sort((x, y) => y.ok - x.ok || (y.s ?? 1) - y.need - (x.s ?? 1) + x.need || y.t - x.t);
+}
+const smCand = b => smCands().find(x => x.b === cpKey(b));
+function smOppList() {   // → { go: 现在能做的, near: 差一点的 }，每项 { b, d, tag, src }
+  if (S.progress && S.progress.total && S.progress.done >= S.progress.total && Date.now() - (S.goAt || 0) > 6e4) { S.goAt = Date.now(); try { todoBox(true); } catch (e) { } }   // 网页自己的三条线：首页同一个判断
+  const go = [], near = [], has = (L, b, d) => L.some(x => x.b === b && x.d === d), held = (b, d) => S.at && (S.at.pos || []).some(p => atB(p.s) === b && p.d === d);
+  const put = (L, b, d, tag, src) => { if (b !== "ANT" && !has(go, b, d) && !has(near, b, d)) L.push({ b, d, tag, src }); };
+  for (const x of smCands()) if (x.ok && !x.old && !(x.did && !held(x.b, x.d))) put(go, x.b, x.d, `${x.s != null ? opP(x.s) + " 分" : OP_N[x.src]}${held(x.b, x.d) ? "，程序开了" : ""}`, x.src);
+  for (const p of S.at && S.at.pos || []) if (p.src !== "qj" && Date.now() - (p.t || 0) < 288e5) put(go, atB(p.s), p.d, `程序开了，${p.src === "copy" ? "跟 " + String(p.g || "").replace(/^跟 /, "") : OP_N[p.src] || p.g || ""}`, p.src);   // 程序 8 小时内开的（起局是小钱试跑，不算）
+  if (S.copyLeads) for (const s of cpTodoAll(S.copyLeads).filter(cpWorth)) if (s.a.kind === "开仓") put(go, cpKey(s.a.base), s.a.dir === "LONG" ? 1 : -1, `跟 ${(s.c.lead || {}).name || "带单员"}`, "cp");
+  for (const s of qxSigs() || []) if (s.lv === "yes" && !/^Nomal/.test(s.txt)) put(go, s.b, s.side, s.gr ? "AlgoAlpha 强信号" : OP_N.stk, s.gr ? "aa" : "stk");
+  for (const x of S.goL || []) if (!x.ctr) put(go, cpKey(x.b), x.side, OP_N[x.sys] || "", x.sys);
+  for (const x of smCands()) if (!x.ok && !x.old && x.s >= .55) put(near, x.b, x.d, `${opP(x.s)} 分，${x.s < x.need ? `要 ${opP(x.need)}` : "没过规则"}`, x.src);
+  if (!(S.at && S.at.cand)) for (const x of S.aaRows || []) if (x.vd && x.vd[0] === "s" && !(x.k > 1) && Date.now() - x.t < 432e5 && x.ev && x.ev.k !== "strong") put(near, x.b, x.side, "没到门槛", "aa");
+  return { go, near: near.slice(0, 6) };
+}
+function smOppBox() {
+  const H4 = 144e5, now = Date.now(), cur = Math.floor(now / H4) * H4, hm2 = t => new Date(t).toLocaleTimeString("zh-CN", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hour12: false }), early = now - cur < 18e4, { go, near } = smOppList(), late = bearLate(), rd = !S.aa && !S.aaErr, ld = S.progress && S.progress.total && S.progress.done >= S.progress.total;
+  const chip = (x, c) => `<button data-sm="${esc(x.b)}" class="${c}" aria-pressed="${S.smQ === x.b}"><b>做${x.d > 0 ? "多" : "空"} ${esc(x.b)}</b><small>${esc(x.tag)}</small></button>`;
+  const none = rd ? "正在读信号…" : `现在没有。${!ld ? "" : late ? `下跌市第 ${late} 天，门槛更高，以前大约两天里有一天会出一个。` : "以前大约五天里有三天会出。"}出了自动下单会自己开，也会推送到手机，不用一直盯。`;
+  const tip = !S.at ? S.atK ? "" : "在首页输一次账户口令，这里才有电脑打的分数。" : !S.at.cand ? "电脑上再双击一次「2-启动实盘」，这里就会列出几十个币的分数。" : "";
+  return `<div class="srow sm-oh"><p class="sm-hd">现在能做的</p><span class="ad-small">${early ? `正在扫 ${hm2(cur)} 这一轮，几分钟出结果` : `每 4 小时扫几十个币，下一轮 ${hm2(cur + H4 + 18e4)}`}</span></div>
+    ${go.length ? `<div class="sm-op">${go.slice(0, 8).map(x => chip(x, "go")).join("")}</div>` : `<p class="sm-no">${none}</p>`}
+    ${near.length ? `<p class="sm-nt">差一点的<span class="ad-small">先不做，只是离门槛最近</span></p><div class="sm-op">${near.map(x => chip(x, "nr")).join("")}</div>` : ""}${tip ? `<p class="ad-small" style="margin:10px 0 0">${tip}</p>` : ""}`;
+}
+// 分数怎么来的：三样各占三分之一
+function smParts(c) {
+  if (!c || !c.part) return ""; const nm = ["币自己", "大盘", "大户对散户"];
+  return `<div class="sm-pt"><p>${opP(c.s)} 分怎么来的<span class="ad-small">三样平均${c.need ? `，${opP(c.need)} 分以上才做` : ""}</span></p>${c.part.map((v, i) => `<div><span>${nm[i]}</span><i><u style="width:${Math.max(2, opP(v))}%"></u></i><b>${opP(v)}</b></div>`).join("")}</div>`;
 }
 // 从币安 9,800 个公开带单员里逐笔重算、通过的人。数字是 12-27 的快照
 const SM_GOOD = [{ lp: "5279472349303626752", n: "先及格", k: "gb", tag: "证据最硬",
@@ -4526,10 +4574,9 @@ function smMine() {
   return `<table class="sm-t"><tbody>${L.map(p => { const v = smHold(p.b, p.d, p.a, 1); return `<tr><td><button class="link" data-sm="${esc(p.b)}">${esc(p.b)}</button></td><td class="${p.d > 0 ? "up" : "down"}"><b>${p.d > 0 ? "多" : "空"}</b></td><td><b class="k-${v[0]}">${v[1]}</b><div class="ad-small">${v[2]}</div></td></tr>`; }).join("")}</tbody></table>${rest ? `<p class="ad-small" style="margin:10px 0 0">${rest}</p>` : ""}`;
 }
 function smHero() {
-  const P = smPos(), bad = P.filter(p => p.me && smHold(p.b, p.d, p.a, 1)[0] === "bad");
-  const h = bad.length ? `<p class="sm-hd k-bad">你的 ${bad.map(p => `${esc(p.b)} ${p.d > 0 ? "多" : "空"}单，是${smHold(p.b, p.d, p.a, 1)[1]}`).join("；")}</p><p>先别加仓，止损别撤。</p>` : `<p class="sm-hd">手动开单前，先查一下这个币</p><p>只看大字就行。系统自己的单不用查，自动下单会做。</p>`;
-  const chips = [...new Set([...P.map(p => p.b), "BTC", "ETH", "SOL"])].slice(0, 9);
-  return `<section class="ad-panel">${h}<div class="sm-q"><input data-sm-in placeholder="币名，比如 SKYAI" aria-label="币名" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"><button data-sm="?">查</button></div><div class="sm-chips">${chips.map(b => `<button data-sm="${esc(b)}" aria-pressed="${S.smQ === b}">${esc(b)}</button>`).join("")}</div>${smCard()}</section>`;
+  const P = smPos(), bad = P.filter(p => p.me && smHold(p.b, p.d, p.a, 1)[0] === "bad"), chips = [...new Set([...P.map(p => p.b), "BTC", "ETH", "SOL"])].slice(0, 9);
+  return `${bad.length ? `<section class="ad-panel"><p class="sm-hd k-bad">你的 ${bad.map(p => `${esc(p.b)} ${p.d > 0 ? "多" : "空"}单，是${smHold(p.b, p.d, p.a, 1)[1]}`).join("；")}</p><p style="margin:0">先别加仓，止损别撤。</p></section>` : ""}<section class="ad-panel sm-top">${smOppBox()}
+    <div class="sm-ask"><p class="sm-nt">想手动开别的币，先查一下<span class="ad-small">只看大字就行</span></p><div class="sm-q"><input data-sm-in placeholder="币名，比如 SKYAI" aria-label="币名" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"><button data-sm="?">查</button></div><div class="sm-chips">${chips.map(b => `<button data-sm="${esc(b)}" aria-pressed="${S.smQ === b}">${esc(b)}</button>`).join("")}</div></div>${smCard()}</section>`;
 }
 function smTop() {   // 今天大涨大跌的，按"别做什么"分组，点一下就查
   if (!S.mv) return `<p class="ad-small">${S.mvErr ? "这个网络读不到行情。" : "正在读取…"}</p>`; const G = {}; for (const x of smMove().flat()) { const R = smRule(x.b); if ((R.k === "warn" || R.k === "bad") && !/^(held|yes)$/.test(smSig(x.b).lv)) (G[R.t] = G[R.t] || []).push(x); }   // 系统自己在做的不列，免得和卡片打架
@@ -4541,7 +4588,11 @@ function smMan(g) {
     <div class="sm-f">${g.f.map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("")}</div><p>${g.why}</p>${g.bad ? `<p class="ad-small">${g.bad}</p>` : ""}${L ? `<p class="sm-l"><b>他现在手上：</b>${P.length ? P.slice(0, 4).map(p => `${esc(p.base)} ${cpD(p.dir)} ${cpU(p.notional)}，均价 ${px(p.avg)}`).join("；") : "空仓"}。</p>` : ""}</div>`;
 }
 // 名单里新挑的人一个都还没出现 = 电脑上的跟单程序还是旧版
-function smNew() { const L = S.copyLeads || [], have = new Set(L.map(cpPid)); return L.length && SM_GOOD.length && !SM_GOOD.some(g => have.has(g.lp)) ? `<div class="banner warn">新挑的 ${SM_GOOD.length} 个人还没加进来：${SM_GOOD.map(g => esc(g.n)).join("、")}。在电脑上双击一次「2-启动实盘」就会出现。</div>` : ""; }
+function smNew() {
+  const L = S.copyLeads || [], have = new Set(L.map(cpPid)); if (!L.length || !SM_GOOD.length || SM_GOOD.some(g => have.has(g.lp))) return "";
+  const at = S.copy && S.copy.monitor && S.copy.monitor.lastOkAt || 0, wait = Date.now() - at > 15e4 || S.at && S.at.ver >= "2026-12-27";   // 刚换新版：要重读 60 天记录，这段时间中转停在旧名单
+  return `<div class="banner warn">新挑的 ${SM_GOOD.length} 个人还没出现：${SM_GOOD.map(g => esc(g.n)).join("、")}。${wait ? "刚双击过「2-启动实盘」的话，电脑正在重读 60 天的记录，十几分钟后会自己出现，不用再双击。" : "在电脑上双击一次「2-启动实盘」就会出现。"}</div>`;
+}
 function smPage() {
   if (!S.smpBusy && Date.now() - (S.smpAt || 0) > 55e3) setTimeout(loadSmp, 0);
   const at = S.mv ? `${cpAgo(S.mvAt)}更新` : S.mvErr ? "没读到" : "正在读取…";
@@ -4560,6 +4611,10 @@ function smPage() {
     <table class="sm-t sm-e"><thead><tr><th>怎么做</th><th>次数</th><th>赢</th><th>平均每次</th></tr></thead><tbody>
     <tr><td>跟着大部分的钱</td><td>12,789</td><td>45%</td><td>−0.30%</td></tr>
     <tr><td>和大部分的钱反着做</td><td>12,789</td><td>50%</td><td>−0.01%</td></tr>
+    <tr><td>散户在多、大户在空：听大户的，去空</td><td>5,266</td><td>47%</td><td>−0.19%</td></tr>
+    <tr><td>同样这些时候：听散户的，去多</td><td>5,266</td><td>46%</td><td>−0.20%</td></tr>
+    <tr><td>散户在空、大户在多：听大户的，去多</td><td>1,606</td><td>46%</td><td>+0.20%</td></tr>
+    <tr><td>同样这些时候：听散户的，去空</td><td>1,606</td><td>48%</td><td>−0.44%</td></tr>
     <tr><td>顺着趋势做</td><td>68,185</td><td>46%</td><td>−0.11%</td></tr>
     <tr><td>随便开多单</td><td>66,171</td><td>46%</td><td>−0.15%</td></tr>
     <tr class="x"><td><b>小币一天涨 8% 以后去追多</b></td><td>37,534</td><td>37%</td><td>−0.60%</td></tr>
@@ -4568,9 +4623,9 @@ function smPage() {
     <tr class="x"><td><b>主流币一天涨 12% 以后去空</b></td><td>3,800</td><td>48%</td><td>−0.53%</td></tr>
     <tr class="x"><td><b>其中散户多数已经在空的</b></td><td>266</td><td>34%</td><td>−2.18%</td></tr>
     </tbody></table>
-    <p>前三种和随便开一单差不多，所以大家站哪边，不用来决定做多还是做空。红色这几种几乎年年亏，碰到就拦你。</p>
+    <p>散户和大户打架的时候，大户稍微可信一点。但最好的一种每次也只有 +0.2%，分不清是不是碰巧，所以不单独用来决定做多还是做空，只放进打分里：那一项占三分之一，其中大户的分量是散户的两倍多。红色这几种几乎年年亏，碰到就拦你。</p>
     <details class="dk" data-k="sm-how"><summary>怎么算的</summary><ul class="sm-u">
-    <li>前四行：50 个主流币，2021-12 到 2026-10。「大部分的钱」用币安官方的大户持仓比：70% 以上做多算多，45% 以下算空。币安不给聪明钱自己的历史，这是最接近的。</li>
+    <li>前八行：50 个主流币，2021-12 到 2026-10。「大部分的钱」用币安官方的大户持仓比：70% 以上做多算多，45% 以下算空。打架那几行：散户 60% 以上做多、大户一半以上在空；散户不到 45% 做多、大户一半以上在多。币安不给聪明钱自己的历史，这是最接近的。</li>
     <li>红色几行：2020 到 2026 年，50 个主流币加 636 个小币，已经下架的也算；同一个币 3 天只算一次，成交额要 1,000 万U 以上。</li>
     <li>散户站哪边只对主流币有用。小币抽查了 979 次大涨，散户多数在空的时候去空，赢 46%，和平时没有差别。</li>
     <li>系统自己的信号不受这几条限制。AlgoAlpha 的 A、B 级空单，出信号时一天已经跌了 8% 以上的有 383 笔，赢 58%，平均每笔 +1.8%，比全部空单的 +1.1% 还好一点。所以系统有信号就听系统的。</li>
