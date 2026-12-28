@@ -239,7 +239,10 @@
   "LINK|swing|1798430400000|平空",
   "LTC|qx|1798444800000|平多",
   "AAVE|qxe|1798444800000|平多",
-  "DASH|qxe|1798444800000|平多"
+  "DASH|qxe|1798444800000|平多",
+  "ETH|qx|1798459200000|平多",
+  "BNB|qx|1798459200000|平多",
+  "XRP|swing|1798444800000|平空"
  ],
  "swing": {
   "BTC": {
@@ -260,23 +263,23 @@
   },
   "XRP": {
    "dir": -1,
-   "action": "持空中"
+   "action": "平空"
   },
   "DOGE": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "ADA": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "AVAX": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "LINK": {
    "dir": -1,
-   "action": "平空"
+   "action": "观望"
   },
   "LTC": {
    "dir": -1,
