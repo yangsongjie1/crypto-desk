@@ -408,7 +408,9 @@ nav button[aria-current="page"] {color:#e5f2ff;background:#1c324c;box-shadow:ins
 .sm-g{display:flex;gap:14px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.sm-g:first-child{border-top:0;padding-top:0}.sm-g>b{flex:0 0 58px;font-size:15px;color:#e0a030}.sm-g>div{display:flex;flex-wrap:wrap;gap:7px}.sm-g button{border:1px solid var(--line);background:none;border-radius:8px;padding:6px 11px;font-size:13.5px;font-weight:600;cursor:pointer}.sm-g i{font-style:normal;font-weight:600;margin-left:3px}
 .sm-nw2{margin-top:18px}
 .sm-oh{align-items:baseline}.sm-oh .sm-hd{margin:0 0 8px}.sm-no{margin:0;font-size:14px;line-height:1.7}.sm-nt{margin:16px 0 8px;font-weight:650;font-size:14.5px}.sm-nt .ad-small{font-weight:400;margin-left:8px}
-.sm-op{display:flex;flex-wrap:wrap;gap:8px}.sm-op button{border:1px solid var(--line);background:var(--sunk);border-radius:11px;padding:9px 14px;cursor:pointer;text-align:left;line-height:1.4}.sm-op b{display:block;font-size:15.5px;font-weight:700}.sm-op small{color:var(--muted);font-size:12.5px}.sm-op .go{border-color:var(--green);border-width:2px}.sm-op .go b{color:var(--green);font-size:17px}.sm-op button[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px}
+.sm-op{display:flex;flex-wrap:wrap;gap:8px}.sm-op button{border:1px solid var(--line);background:var(--sunk);border-radius:11px;padding:9px 14px;cursor:pointer;text-align:left;line-height:1.4}.sm-op b{display:block;font-size:15.5px;font-weight:700}.sm-op small{color:var(--muted);font-size:12.5px}.sm-op .go{border-color:var(--green);border-width:2px}.sm-op .go b{color:var(--green);font-size:17px}.sm-op button[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px}.sm-op .hot{border-color:#e0a030;border-width:2px}.sm-op .hot small{color:#e0a030}
+.sm-top+.sm-fb,.sm-fb+.sm-top{margin-top:14px}.sm-fb summary .ad-small{margin-left:8px}@media(max-width:560px){.sm-fb .sm-op button{flex:1 1 100%}}
+.sm-ln{margin:10px 0 0;padding:9px 13px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;line-height:1.6}
 .sm-ask{border-top:1px solid var(--line);margin-top:18px;padding-top:2px}
 .sm-ck{margin:12px 0 4px}.sm-ck>p{margin:0 0 6px;font-weight:650;font-size:14px}.sm-ck>p.ad-small{font-weight:400;font-size:12.5px;margin:6px 0 0}.sm-ck p .ad-small{font-weight:400;margin-left:8px}.sm-ck ul{list-style:none;margin:0;padding:0;max-width:520px}.sm-ck li{display:flex;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.sm-ck li:first-child{border-top:0}.sm-ck i{flex:0 0 18px;font-style:normal;font-weight:800;color:var(--muted);text-align:center}.sm-ck .y i{color:var(--green)}.sm-ck .n i{color:var(--red)}.sm-ck span{flex:1}.sm-ck b{font:600 13.5px var(--num);text-align:right;color:var(--muted)}.sm-ck .n b{color:var(--ink)}.sm-t .k-ok{color:var(--green)}
 .sm-pt{margin:12px 0 4px}.sm-pt p{margin:0 0 6px;font-weight:650;font-size:14px}.sm-pt p .ad-small{font-weight:400;margin-left:8px}.sm-pt>div{display:flex;align-items:center;gap:12px;font-size:13px;margin:5px 0;max-width:460px}.sm-pt span{flex:0 0 74px;color:var(--muted)}.sm-pt p span{color:var(--muted)}.sm-pt i{flex:1;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}.sm-pt u{display:block;height:100%;background:#386dc0;border-radius:4px}.sm-pt b{flex:0 0 26px;text-align:right;font:600 14px var(--num)}
@@ -4501,24 +4503,34 @@ async function loadQ15() {   // 今天跌 5% 以上的主流币，15 分钟前�
   const M5 = 3e5, T = Math.floor(Date.now() / M5) * M5, m = S.q15 = S.q15 || {}, L = Object.values(S.mv || {}).filter(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d).sort((a, b) => a.c - b.c).slice(0, 24).filter(x => (m[cpKey(x.b)] || {}).T !== T);
   for (let i = 0; i < L.length; i += 6) await Promise.all(L.slice(i, i + 6).map(async x => { try { const z = (await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(x.b + "USDT")}&interval=5m&limit=4`, 9000)).find(k => +k[0] === T - 3 * M5); if (z) m[cpKey(x.b)] = { T, p: +z[4] }; } catch { } }));
 }
-function fbNear() {   // 再跌多少就会提醒：15 分钟跌够 4%，而且 24 小时跌够 10%
-  const T = Math.floor(Date.now() / 3e5) * 3e5; return Object.values(S.mv || {}).filter(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d).map(x => { const q = (S.q15 || {})[cpKey(x.b)]; if (!q || T - q.T > 3e5) return null; const p = Math.min(q.p * (1 - FB.r), x.p * (1 - FB.big) / (1 + x.c)); return { b: cpKey(x.b), c: x.c, p, far: Math.max(0, 1 - p / x.p) }; }).filter(Boolean).sort((a, b) => a.far - b.far).slice(0, 4);
+function fbNear(b) {   // 再跌多少就会提醒：15 分钟跌够 4%，而且 24 小时跌够 10%。给 b 就只看这一个币；程序手上有的币不会提醒，不列
+  const T = Math.floor(Date.now() / 3e5) * 3e5, on = new Set((S.at && S.at.pos || []).map(p => atB(p.s))); return Object.values(S.mv || {}).filter(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d && !on.has(cpKey(x.b)) && (!b || cpKey(x.b) === cpKey(b))).map(x => { const q = (S.q15 || {})[cpKey(x.b)]; if (!q || T - q.T > 3e5) return null; const p = Math.min(q.p * (1 - FB.r), x.p * (1 - FB.big) / (1 + x.c)); return { b: cpKey(x.b), c: x.c, p, far: Math.max(0, 1 - p / x.p) }; }).filter(Boolean).sort((a, b) => a.far - b.far).slice(0, 4);
 }
+// 12-30 晚：备选也写方向。只有急跌以后抢反弹这一种赚，所以方向都是做多；没到价以前没有方向（同一份 5 分钟线，页面上会列出来的那几个）：
+//   还差 2% 以上的 125,484 次，后面半小时涨的正好 50%，先做多、先做空扣完费用都是 −0.1%；差 2% 以内就先进 1,849 单赢 54%、+0.0%
+//   照这个价挂单等，过了 1 小时才慢慢跌到的 4,669 次赢 56%、+0.0%。一天里真急跌到的：还差 3% 以上 6～8%，差 2～3% 20%，差 1～2% 36%
+const fbTo = x => `急跌到 ${px(x.p)} 才进，还差 ${smPc(x.far)}`;
+const smFbChip = x => { const h = x.far < .02; return `<button data-sm="${esc(x.b)}" class="nr${h ? " hot" : ""}" aria-pressed="${S.smQ === x.b}"><b><span class="up">做多</span> ${esc(x.b)}</b><small>${h ? "快到了，" : ""}${fbTo(x)}</small></button>`; };
+const fbOff = () => { const B = S.at && S.at.bal, D = t => new Date(t).toLocaleDateString("zh-CN", { timeZone: "Asia/Manila" }), x = B && B.w && B.d < 0 ? -B.d / (B.w - B.d) : 0; return x >= .3 && D(B.at) === D(Date.now()) ? x : 0; };   // 今天亏了三成以上：程序当天不推，过了 0 点恢复
+const smFbLn = b => { const x = !fbNow() && fbNear(b)[0]; return x ? `<p class="sm-ln">拿半小时的短线：<b class="up">做多</b>，${fbTo(x)}。现在先别进。</p>` : ""; };
 function smFbBox() {
-  const F = fbNow(), A = S.at && S.at.fb, N = A && A.n || [0, 0, 0], dn = S.mv && Object.values(S.mv).some(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d), near = F ? [] : fbNear(), own = F && (S.at.own || []).filter(p => atB(p.s) === F.b), sg = v => `${v < 0 ? "−" : "+"}${Math.abs(v * 100).toFixed(1)}%`;
+  const F = fbNow(), A = S.at && S.at.fb, N = A && A.n || [0, 0, 0], dn = S.mv && Object.values(S.mv).some(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d), near = F ? [] : fbNear(), off = fbOff(), own = F && (S.at.own || []).filter(p => atB(p.s) === F.b), sg = v => `${v < 0 ? "−" : "+"}${Math.abs(v * 100).toFixed(1)}%`;
   const now = !F ? "" : F.ok
     ? `<div class="sm-v k-ok"><b>${esc(F.b)} 现在还能进：做多</b><p>${px(F.p)} 附近进，${fbDo(F)}200～300U 仓位、5 倍，要你自己开。</p></div>`
     : `<div class="sm-v k-warn"><b>${esc(F.b)} ${fbNo(F)}</b><p>已经进了的：${fbDo(F)}</p></div>`;
   const tip = !S.at ? S.atK ? "" : "在首页输一次账户口令，这里才看得到提醒。" : A === undefined ? "电脑上双击一次「2-启动实盘」换成新版，出了才会推送到手机。" : A === null ? "电脑上把这个提醒关了。" : "";
   return `<section class="ad-panel sm-fb"><div class="srow sm-oh"><p class="sm-hd">短线，拿半小时</p><span class="ad-small">${F ? `还剩 ${F.left} 分钟` : "电脑每 5 分钟看一次"}</span></div>${now}
     ${F ? `<p class="ad-small">提醒的时候：15 分钟跌了 ${smPc(F.r15)}，24 小时跌 ${smPc(F.r24)}${F.g != null && F.g < 0 ? "，散户在割多单" : ""}${F.n >= 4 ? `，一起急跌的有 ${F.n} 个币` : ""}。${F.x ? `现在 ${px(F.x)}，比那时${Math.abs(F.m) < .0005 ? "没变" : `${F.m > 0 ? "高" : "低"} ${smPc(F.m)}`}。` : ""}${own.length ? `你手上有它的${own[0].d > 0 ? "多单" : "空单"}。` : ""}</p>`
-    : `<p class="sm-no">现在没有。主流币突然急跌，才有半小时反弹可以抢：15 分钟跌 4% 以上，24 小时也跌了 10% 以上（散户在割多单的，跌 5% 就算）。平均一个月十来次，挤在大跌那几天，平静的时候一个多月都没有。出了会推送到手机。账户当天亏了三成以上，那天就不推了。</p>`}
-    ${near.length ? `<p class="sm-nt">离得最近的<span class="ad-small">还没到，先别进</span></p><div class="sm-op">${near.map(x => `<button data-sm="${esc(x.b)}" class="nr" aria-pressed="${S.smQ === x.b}"><b>${esc(x.b)}</b><small>再跌 ${smPc(x.far)}，到 ${px(x.p)}</small></button>`).join("")}</div>` : !F && S.mv && !dn ? `<p class="ad-small" style="margin:8px 0 0">今天没有主流币跌 5% 以上，离得还远。</p>` : ""}
+    : `<p class="sm-no">现在没有。要等主流币突然急跌，抢后面半小时的反弹：15 分钟跌 4% 以上，24 小时也跌了 10% 以上（散户在割多单的，跌 5% 就算）。平均一个月十来次，挤在大跌那几天。${off ? `<b>今天账户亏了 ${smPc(off)}，先不推了，过了 0 点恢复。</b>` : "出了会推送到手机；账户当天亏了三成以上，那天就不推了。"}</p>`}
+    ${near.length ? `<p class="sm-nt">离得最近的<span class="ad-small">方向都是做多，急跌到价才进，现在先别进</span></p><div class="sm-op">${near.map(smFbChip).join("")}</div><p class="ad-small" style="margin:10px 0 0">到了价再做多，以前赢 63%。没到价就先进，做多做空都不赚（后面半小时涨跌差不多各一半）。也别自己挂单等，慢慢跌到那个价的只是打平，等手机推送再进。</p>` : !F && S.mv && !dn ? `<p class="ad-small" style="margin:8px 0 0">今天没有主流币跌 5% 以上，离得还远。</p>` : ""}
     ${N[0] ? `<p class="ad-small" style="margin:12px 0 0">上线以来提醒了 ${N[0]} 次。每次都照做的话，赢 ${N[1]} 次，合计 ${sg(N[2])}（按仓位算，扣完手续费）。</p>` : ""}${tip ? `<p class="ad-small" style="margin:12px 0 0">${tip}</p>` : ""}
-    <details class="dk" data-k="sm-fb" style="margin-top:12px"><summary>为什么不做「暴涨完去空」<span class="ad-small">查过，是亏的</span></summary>
+    <details class="dk" data-k="sm-fb" style="margin-top:12px"><summary>为什么只有做多，没有做空<span class="ad-small">暴涨完去空、没到价先进，查过都不赚</span></summary>
     <table class="sm-t sm-e"><thead><tr><th>拿半小时</th><th>次数</th><th>赢</th><th>平均每次</th></tr></thead><tbody>
     <tr><td><b>主流币急跌，抢反弹</b>（现在用的）</td><td>672</td><td>63%</td><td>+0.7%</td></tr>
     <tr><td>同一刻有 4 个以上的币一起急跌</td><td>128</td><td>70%</td><td>+1.6%</td></tr>
+    <tr class="x"><td><b>还差 2% 以上，先做多</b></td><td>125,484</td><td>42%</td><td>−0.1%</td></tr>
+    <tr class="x"><td><b>还差 2% 以上，先做空等它跌</b></td><td>125,484</td><td>41%</td><td>−0.1%</td></tr>
+    <tr class="x"><td>自己挂单等，一小时以后才慢慢跌到的</td><td>4,669</td><td>56%</td><td>打平</td></tr>
     <tr class="x"><td><b>15 分钟暴涨 4% 以上，去空</b></td><td>4,118</td><td>52%</td><td>−0.2%</td></tr>
     <tr class="x"><td><b>1 小时暴涨 8% 以上、刚掉头，去空</b></td><td>809</td><td>49%</td><td>−0.3%</td></tr>
     <tr class="x"><td><b>15 分钟暴涨 4% 以上，追多</b></td><td>4,056</td><td>41%</td><td>−0.3%</td></tr>
@@ -4599,7 +4611,7 @@ function smCard() {
   const R = smRule(b), r = smOf(b), D = S.smD && S.smD.b === b ? S.smD : null, o = D && D.o, h = D && D.h, f = (S.smF || {})[cpKey(b)], win = (a, n) => a != null && n ? `，${Math.round(a / n * 100)}% 的人在赚` : "", net = (v, t) => Math.abs(v) < 1e3 ? "" : `<span>${t} <b class="${dir(v)}">净${v > 0 ? "买" : "卖"} ${smU(Math.abs(v))}</b></span>`, h1 = h ? (+h.longPositions || 0) - (+h.shortPositions || 0) : 0;
   const V = smAct(b, R), row = (t, v) => `<div class="k-${v[0]}"><small>想做${t}</small><b>${v[1]}</b><p>${v[2]}</p></div>`, side = (t, w, sub) => `<div><small>${t}</small>${w == null ? `<p class="ad-small">${sub}</p>` : `${smBar(w)}<div class="srow"><b class="up">${smP0(w)}% 在做多</b><b class="down">${100 - smP0(w)}% 在做空</b></div>`}</div>`;
   return `<div class="sm-c"><div class="srow"><b class="nm">${esc(R.x ? R.x.b : b)}</b><span class="sm-px">${R.x ? px(R.x.p) : r ? px(r.px) : ""}${R.c != null ? ` <b class="${dir(R.c)}">24 小时${smCh(R.c)}</b>` : ""}</span></div>
-    <div class="sm-v k-${V[0]}"><b>${V[1]}</b><p>${V[2]}</p>${V[4]}</div>${smChk(b, R)}${cpKey(b) === "ANT" ? "" : smParts(smCand(b))}${R.L && !V[3] && !fbNow(b) && !((h => h && h.st !== "load")(smHot(b))) ? `<div class="sm-say">${row("多", R.L)}${row("空", R.H)}</div>` : ""}
+    <div class="sm-v k-${V[0]}"><b>${V[1]}</b><p>${V[2]}</p>${V[4]}</div>${smFbLn(b)}${smChk(b, R)}${cpKey(b) === "ANT" ? "" : smParts(smCand(b))}${R.L && !V[3] && !fbNow(b) && !((h => h && h.st !== "load")(smHot(b))) ? `<div class="sm-say">${row("多", R.L)}${row("空", R.H)}</div>` : ""}
     ${cpKey(b) === "ANT" ? "" : `<details class="dk" data-k="sm-dt"><summary>散户和聪明钱站哪边<span class="ad-small">单看它不能开单，两样都已经算进打分</span></summary>
     <div class="sm-2b">${side("散户，按人数", R.g, S.gl && S.gl[cpKey(b)] && Date.now() - S.gl[cpKey(b)].at > 2e3 ? "没读到散户人数" : "正在读取…")}${side("聪明钱，按金额", r && r.n >= SM_MIN[0] && r.u >= SM_MIN[1] ? r.w : null, r ? "人太少，没参考" : S.sm ? "没有聪明钱在做" : S.smErr || "正在读取…")}</div>
     ${smFund(b)}${r ? `
@@ -4637,7 +4649,7 @@ function smOppList() {   // → { go: 现在能做的, near: 差一点的 }，�
 }
 function smOppBox() {
   const H4 = 144e5, now = Date.now(), cur = Math.floor(now / H4) * H4, hm2 = t => new Date(t).toLocaleTimeString("zh-CN", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hour12: false }), early = now - cur < 18e4, { go, near } = smOppList(), late = bearLate(), rd = !S.aa && !S.aaErr, ld = S.progress && S.progress.total && S.progress.done >= S.progress.total;
-  const chip = (x, c) => `<button data-sm="${esc(x.b)}" class="${c}" aria-pressed="${S.smQ === x.b}"><b>做${x.d > 0 ? "多" : "空"} ${esc(x.b)}</b><small>${esc(x.tag)}</small></button>`;
+  const chip = (x, c) => `<button data-sm="${esc(x.b)}" class="${c}" aria-pressed="${S.smQ === x.b}"><b><span class="${x.d > 0 ? "up" : "down"}">做${x.d > 0 ? "多" : "空"}</span> ${esc(x.b)}</b><small>${esc(x.tag)}</small></button>`;
   const none = rd ? "正在读信号…" : `现在没有。${!ld ? "" : late ? smLate() ? `下跌市第 ${late} 天，空单先停，以前大约三天里有一天会出一个。` : `下跌市第 ${late} 天，门槛更高，以前大约两天里有一天会出一个。` : "以前大约五天里有三天会出。"}出了自动下单会自己开，也会推送到手机，不用一直盯。`;
   const tip = !S.at ? S.atK ? "" : "在首页输一次账户口令，这里才有电脑打的分数。" : !S.at.cand ? "电脑上再双击一次「2-启动实盘」，这里就会列出几十个币的分数。" : S.at.cfg && S.at.cfg.late_short == null ? "电脑上的程序还是旧版，追空的单还会照开。双击一次「2-启动实盘」就换成新的。" : "";
   return `<div class="srow sm-oh"><p class="sm-hd">现在能做的</p><span class="ad-small">${early ? `正在扫 ${hm2(cur)} 这一轮，几分钟出结果` : `每 4 小时扫几十个币，下一轮 ${hm2(cur + H4 + 18e4)}`}</span></div>
