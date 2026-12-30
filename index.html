@@ -4487,6 +4487,49 @@ function smChk(b, R) {   // 能不能跟着做多：几条打勾
   const row = (ok, t, v) => `<li class="${ok == null ? "w" : ok ? "y" : "n"}"><i>${ok == null ? "·" : ok ? "✓" : "✗"}</i><span>${t}</span><b>${v}</b></li>`;
   return `<div class="sm-ck"><p>能不能跟着做多<span class="ad-small">三条都打勾才行</span></p><ul>${row(R.c >= SM_SG.r, "一天涨 8% 以上", `涨了 ${smPc(R.c)}`)}${row(R.g == null ? null : R.g < SM_SG.g, "散户 55% 以上还在空", R.g == null ? smGw(b) : `${Math.round((1 - R.g) * 100)}% 在空`)}${row(B ? B.ok : null, "BTC 站稳 20 日线", B ? B.ok ? `${smN0(B.p)}，站稳了` : `${smN0(B.p)}，要到 ${smN0(B.need)}` : smBw())}${q == null ? "" : row(q >= SM_SG.q ? true : null, "加分：大户一天多加 15% 的多单", `${q < 0 ? "少" : "多"}了 ${smPc(q)}`)}</ul>${F ? `<p class="ad-small">第一次出现：${md(F[2])}，${px(F[5])}。</p>` : ""}</div>`;
 }
+// 12-30 晚：拿半小时的短线。他问「暴涨完马上暴跌」能不能去空：查了，亏；反过来，主流币急跌以后抢半小时反弹才赚
+// 50 个主流币 5 分钟线，2022-01～2026-10，收盘看、下一根进，扣 0.14%，同时最多 1 单，不算 2025-10-10：15 分钟跌 4% 以上，而且 24 小时跌 10% 以上（或者跌 5% 以上、散户在割多单）
+//   672 次赢 63%、平均 +0.7%，五年年年赚；晚 5 分钟进只剩 +0.4%。条件由电脑每 5 分钟看一次（auto_trader.py 的 Quick），这里只显示，再列出离得最近的
+const FB = { r: .04, big: .10, d: .05, st: .05, tp: .08, up: .02, hold: 18e5, go: 3e5 }, fbHm = t => new Date(t).toLocaleTimeString("zh-CN", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hour12: false });
+function fbNow(b) {   // 半小时内提醒过的那一个；ok = 现在还能进
+  const z = S.at && S.at.fb && (S.at.fb.L || []).at(-1); if (!z || Date.now() - z[2] >= FB.hold || b && cpKey(z[0]) !== cpKey(b)) return null;
+  const k = cpKey(z[0]), x = S.mv && S.mv[k], m = x ? x.p / z[3] - 1 : null; return { b: k, t: z[2], p: z[3], r15: z[4], r24: z[5], g: z[6], n: z[7], x: x ? x.p : null, m, left: Math.max(1, Math.ceil((z[2] + FB.hold - Date.now()) / 6e4)), ok: Date.now() - z[2] < FB.go && !(m >= FB.up) && !(m <= -FB.st) };
+}
+const fbDo = F => `止损 ${px(F.p * (1 - FB.st))}，涨到 ${px(F.p * (1 + FB.tp))} 先走，${fbHm(F.t + FB.hold)} 不管赚亏都平。`;
+const fbNo = F => F.m <= -FB.st ? "已经跌破止损，别再进" : F.m >= FB.up ? `已经弹上去 ${smPc(F.m)}，没进的别追` : "过了进场时间，没进的别进";
+async function loadQ15() {   // 今天跌 5% 以上的主流币，15 分钟前是什么价。5 分钟内不重复读
+  const M5 = 3e5, T = Math.floor(Date.now() / M5) * M5, m = S.q15 = S.q15 || {}, L = Object.values(S.mv || {}).filter(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d).sort((a, b) => a.c - b.c).slice(0, 24).filter(x => (m[cpKey(x.b)] || {}).T !== T);
+  for (let i = 0; i < L.length; i += 6) await Promise.all(L.slice(i, i + 6).map(async x => { try { const z = (await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(x.b + "USDT")}&interval=5m&limit=4`, 9000)).find(k => +k[0] === T - 3 * M5); if (z) m[cpKey(x.b)] = { T, p: +z[4] }; } catch { } }));
+}
+function fbNear() {   // 再跌多少就会提醒：15 分钟跌够 4%，而且 24 小时跌够 10%
+  const T = Math.floor(Date.now() / 3e5) * 3e5; return Object.values(S.mv || {}).filter(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d).map(x => { const q = (S.q15 || {})[cpKey(x.b)]; if (!q || T - q.T > 3e5) return null; const p = Math.min(q.p * (1 - FB.r), x.p * (1 - FB.big) / (1 + x.c)); return { b: cpKey(x.b), c: x.c, p, far: Math.max(0, 1 - p / x.p) }; }).filter(Boolean).sort((a, b) => a.far - b.far).slice(0, 4);
+}
+function smFbBox() {
+  const F = fbNow(), A = S.at && S.at.fb, N = A && A.n || [0, 0, 0], dn = S.mv && Object.values(S.mv).some(x => SM_MJ.has(cpKey(x.b)) && x.c <= -FB.d), near = F ? [] : fbNear(), own = F && (S.at.own || []).filter(p => atB(p.s) === F.b), sg = v => `${v < 0 ? "−" : "+"}${Math.abs(v * 100).toFixed(1)}%`;
+  const now = !F ? "" : F.ok
+    ? `<div class="sm-v k-ok"><b>${esc(F.b)} 现在还能进：做多</b><p>${px(F.p)} 附近进，${fbDo(F)}200～300U 仓位、5 倍，要你自己开。</p></div>`
+    : `<div class="sm-v k-warn"><b>${esc(F.b)} ${fbNo(F)}</b><p>已经进了的：${fbDo(F)}</p></div>`;
+  const tip = !S.at ? S.atK ? "" : "在首页输一次账户口令，这里才看得到提醒。" : A === undefined ? "电脑上双击一次「2-启动实盘」换成新版，出了才会推送到手机。" : A === null ? "电脑上把这个提醒关了。" : "";
+  return `<section class="ad-panel sm-fb"><div class="srow sm-oh"><p class="sm-hd">短线，拿半小时</p><span class="ad-small">${F ? `还剩 ${F.left} 分钟` : "电脑每 5 分钟看一次"}</span></div>${now}
+    ${F ? `<p class="ad-small">提醒的时候：15 分钟跌了 ${smPc(F.r15)}，24 小时跌 ${smPc(F.r24)}${F.g != null && F.g < 0 ? "，散户在割多单" : ""}${F.n >= 4 ? `，一起急跌的有 ${F.n} 个币` : ""}。${F.x ? `现在 ${px(F.x)}，比那时${Math.abs(F.m) < .0005 ? "没变" : `${F.m > 0 ? "高" : "低"} ${smPc(F.m)}`}。` : ""}${own.length ? `你手上有它的${own[0].d > 0 ? "多单" : "空单"}。` : ""}</p>`
+    : `<p class="sm-no">现在没有。主流币突然急跌，才有半小时反弹可以抢：15 分钟跌 4% 以上，24 小时也跌了 10% 以上（散户在割多单的，跌 5% 就算）。平均一个月十来次，挤在大跌那几天，平静的时候一个多月都没有。出了会推送到手机。账户当天亏了三成以上，那天就不推了。</p>`}
+    ${near.length ? `<p class="sm-nt">离得最近的<span class="ad-small">还没到，先别进</span></p><div class="sm-op">${near.map(x => `<button data-sm="${esc(x.b)}" class="nr" aria-pressed="${S.smQ === x.b}"><b>${esc(x.b)}</b><small>再跌 ${smPc(x.far)}，到 ${px(x.p)}</small></button>`).join("")}</div>` : !F && S.mv && !dn ? `<p class="ad-small" style="margin:8px 0 0">今天没有主流币跌 5% 以上，离得还远。</p>` : ""}
+    ${N[0] ? `<p class="ad-small" style="margin:12px 0 0">上线以来提醒了 ${N[0]} 次。每次都照做的话，赢 ${N[1]} 次，合计 ${sg(N[2])}（按仓位算，扣完手续费）。</p>` : ""}${tip ? `<p class="ad-small" style="margin:12px 0 0">${tip}</p>` : ""}
+    <details class="dk" data-k="sm-fb" style="margin-top:12px"><summary>为什么不做「暴涨完去空」<span class="ad-small">查过，是亏的</span></summary>
+    <table class="sm-t sm-e"><thead><tr><th>拿半小时</th><th>次数</th><th>赢</th><th>平均每次</th></tr></thead><tbody>
+    <tr><td><b>主流币急跌，抢反弹</b>（现在用的）</td><td>672</td><td>63%</td><td>+0.7%</td></tr>
+    <tr><td>同一刻有 4 个以上的币一起急跌</td><td>128</td><td>70%</td><td>+1.6%</td></tr>
+    <tr class="x"><td><b>15 分钟暴涨 4% 以上，去空</b></td><td>4,118</td><td>52%</td><td>−0.2%</td></tr>
+    <tr class="x"><td><b>1 小时暴涨 8% 以上、刚掉头，去空</b></td><td>809</td><td>49%</td><td>−0.3%</td></tr>
+    <tr class="x"><td><b>15 分钟暴涨 4% 以上，追多</b></td><td>4,056</td><td>41%</td><td>−0.3%</td></tr>
+    <tr class="x"><td><b>一天涨 50% 以上的小币，去空拿一小时</b></td><td>19,697</td><td>43%</td><td>−0.3%</td></tr></tbody></table>
+    <ul class="sm-u"><li>要快。晚 5 分钟才进，平均只剩 +0.4%。已经弹上去 2% 就别追了。</li>
+    <li>赢的平均 +2.8%，亏的平均 −2.8%。58 个月里 44 个月赚。1,000U 仓位，历史上最惨的一段前后亏过 340U。</li>
+    <li>聪明钱这 15 分钟在买还是在卖，和后面半小时、一小时的涨跌没有关系（电脑记的三天半，553 个合约）。有用的是散户在不在割多单，已经放进条件里。</li>
+    <li>一天涨 50% 以上的小币，一小时内有四成机会先冲高 5%，12 倍的空单这一下就爆了，后面跌了也没用。</li>
+    <li>小币急跌以后也没有反弹的规律，所以只看 50 个主流币。</li>
+    <li>数字是 2022 年 1 月到 2026 年 10 月，每 5 分钟看一次，扣掉手续费和滑点，同时最多拿一个，2025-10-10 那次大崩盘没算进去。</li></ul></details></section>`;
+}
 const smCh = c => c == null ? "" : `${c > 0 ? "涨" : "跌"} ${smPc(c)}`;
 // 已经在手上的单：追进去的、和轧空对着干的才说，早就进场的不说
 function smHold(b, d, avg, mine) {
@@ -4514,6 +4557,8 @@ function smAct(b, R) {   // → [颜色, 大字, 接下来怎么办, 系统有�
   const q = smSig(b), D = q.side > 0 ? "多" : "空", st = S.at ? atState() : null, more = "别再手动开：同方向是加倍，反方向是互相抵消。";
   const lt = q.side < 0 && smLate(), hot = smHot(b), my = S.at ? (S.at.own || []).filter(p => atB(p.s) === k) : [];
   if (q.lv === "held") return ["ok", q.side ? `程序已经在做${D}` : "程序手上多空都有", lt && (S.at.pos || []).some(p => atB(p.s) === k && /^(aa|own)$/.test(p.src)) ? `按原来的止损走完，你别加仓。现在是下跌市第 ${lt} 天，这类空单以后先不开了。` : `止损它自己管，你不用动。${more}`, 1, ""];
+  const F = fbNow(k);
+  if (F) return F.ok ? ["ok", "可以抢半小时反弹", `${px(F.p)} 附近做多，${fbDo(F)}程序只提醒，不会自己开。`, 0, ""] : ["warn", fbNo(F), `已经进了的：${fbDo(F)}`, 0, ""];
   if (q.lv === "yes") {
     const x = smRow1(b), card = q.src === "nm" ? "「跟单」页" : "「AA 信号」页", why = q.src === "nm" ? `Nomal_Trader 的${D}单可以跟` : q.src === "stk" ? "美股日线刚出买入信号" : "有强信号";
     if (q.c && q.c.r) return ["ok", `可以做${D}`, `${opN(q.src)}信号${q.c.s != null ? `，${opP(q.c.s)} 分，过了门槛` : ""}。程序没开：${esc(q.c.r.split("：").at(-1))}。想自己开：小仓，止损 ${px(q.c.stop)}。`, 1, ""];
@@ -4554,7 +4599,7 @@ function smCard() {
   const R = smRule(b), r = smOf(b), D = S.smD && S.smD.b === b ? S.smD : null, o = D && D.o, h = D && D.h, f = (S.smF || {})[cpKey(b)], win = (a, n) => a != null && n ? `，${Math.round(a / n * 100)}% 的人在赚` : "", net = (v, t) => Math.abs(v) < 1e3 ? "" : `<span>${t} <b class="${dir(v)}">净${v > 0 ? "买" : "卖"} ${smU(Math.abs(v))}</b></span>`, h1 = h ? (+h.longPositions || 0) - (+h.shortPositions || 0) : 0;
   const V = smAct(b, R), row = (t, v) => `<div class="k-${v[0]}"><small>想做${t}</small><b>${v[1]}</b><p>${v[2]}</p></div>`, side = (t, w, sub) => `<div><small>${t}</small>${w == null ? `<p class="ad-small">${sub}</p>` : `${smBar(w)}<div class="srow"><b class="up">${smP0(w)}% 在做多</b><b class="down">${100 - smP0(w)}% 在做空</b></div>`}</div>`;
   return `<div class="sm-c"><div class="srow"><b class="nm">${esc(R.x ? R.x.b : b)}</b><span class="sm-px">${R.x ? px(R.x.p) : r ? px(r.px) : ""}${R.c != null ? ` <b class="${dir(R.c)}">24 小时${smCh(R.c)}</b>` : ""}</span></div>
-    <div class="sm-v k-${V[0]}"><b>${V[1]}</b><p>${V[2]}</p>${V[4]}</div>${smChk(b, R)}${cpKey(b) === "ANT" ? "" : smParts(smCand(b))}${R.L && !V[3] && !((h => h && h.st !== "load")(smHot(b))) ? `<div class="sm-say">${row("多", R.L)}${row("空", R.H)}</div>` : ""}
+    <div class="sm-v k-${V[0]}"><b>${V[1]}</b><p>${V[2]}</p>${V[4]}</div>${smChk(b, R)}${cpKey(b) === "ANT" ? "" : smParts(smCand(b))}${R.L && !V[3] && !fbNow(b) && !((h => h && h.st !== "load")(smHot(b))) ? `<div class="sm-say">${row("多", R.L)}${row("空", R.H)}</div>` : ""}
     ${cpKey(b) === "ANT" ? "" : `<details class="dk" data-k="sm-dt"><summary>散户和聪明钱站哪边<span class="ad-small">单看它不能开单，两样都已经算进打分</span></summary>
     <div class="sm-2b">${side("散户，按人数", R.g, S.gl && S.gl[cpKey(b)] && Date.now() - S.gl[cpKey(b)].at > 2e3 ? "没读到散户人数" : "正在读取…")}${side("聪明钱，按金额", r && r.n >= SM_MIN[0] && r.u >= SM_MIN[1] ? r.w : null, r ? "人太少，没参考" : S.sm ? "没有聪明钱在做" : S.smErr || "正在读取…")}</div>
     ${smFund(b)}${r ? `
@@ -4579,6 +4624,7 @@ function smOppList() {   // → { go: 现在能做的, near: 差一点的 }，�
   if (S.progress && S.progress.total && S.progress.done >= S.progress.total && Date.now() - (S.goAt || 0) > 6e4) { S.goAt = Date.now(); try { todoBox(true); } catch (e) { } }   // 网页自己的三条线：首页同一个判断
   const go = [], near = [], has = (L, b, d) => L.some(x => x.b === b && x.d === d), held = (b, d) => S.at && (S.at.pos || []).some(p => atB(p.s) === b && p.d === d);
   const put = (L, b, d, tag, src) => { if (b !== "ANT" && !has(go, b, d) && !has(near, b, d)) L.push({ b, d, tag, src }); };
+  const F = fbNow(); if (F && F.ok) put(go, F.b, 1, "抢半小时反弹，要你自己开", "fb");
   for (const x of smCands()) if (x.ok && !x.old && !(x.did && !held(x.b, x.d))) put(go, x.b, x.d, `${x.s != null ? opP(x.s) + " 分" : OP_N[x.src]}${held(x.b, x.d) ? "，程序开了" : ""}`, x.src);
   for (const p of S.at && S.at.pos || []) if (p.src !== "qj" && Date.now() - (p.t || 0) < 288e5) put(go, atB(p.s), p.d, `程序开了，${p.src === "copy" ? "跟 " + String(p.g || "").replace(/^跟 /, "") : OP_N[p.src] || p.g || ""}`, p.src);   // 程序 8 小时内开的（起局是小钱试跑，不算）
   if (S.copyLeads) for (const s of cpTodoAll(S.copyLeads).filter(cpWorth)) if (s.a.kind === "开仓") put(go, cpKey(s.a.base), s.a.dir === "LONG" ? 1 : -1, `跟 ${(s.c.lead || {}).name || "带单员"}`, "cp");
@@ -4628,7 +4674,7 @@ const smPos = () => { const A = S.at; return A ? [...(A.own || []).map(p => ({ b
 const smMove = () => { const L = Object.values(S.mv || {}).filter(x => x.v >= 1e7 && cpKey(x.b) !== "ANT" && !/^(USDC|USD1|FDUSD)$/.test(x.b)).sort((a, b) => b.c - a.c); return [L.filter(x => x.c >= .08).slice(0, 12), L.filter(x => x.c <= -.08).reverse().slice(0, 12)]; };
 async function loadSmp() {   // 这一页要的全部数据，1 分钟一次；散户人数一个币 5 分钟一次
   if (S.smpBusy) return; S.smpBusy = 1; const go = () => { if (S.tab === "sm" || S.tab === "signals" && !S.view) render(); };
-  try { await Promise.all([loadMv(), ...(S.tab === "sm" ? [loadSm(), refreshFund(), smAA()] : [])]); go(); const p = smPos().filter(x => x.me).map(x => x.b); if (S.tab === "sm") { await Promise.all([loadGl([...(S.smQ ? [S.smQ] : []), ...p, ...smHotL()]), loadBt()]); go(); await loadDq(smHotL().filter(smHot)); } else await loadGl(p); go(); } finally { S.smpAt = Date.now(); S.smpBusy = 0; }
+  try { await Promise.all([loadMv(), ...(S.tab === "sm" ? [loadSm(), refreshFund(), smAA()] : [])]); go(); const p = smPos().filter(x => x.me).map(x => x.b); if (S.tab === "sm") { await Promise.all([loadGl([...(S.smQ ? [S.smQ] : []), ...p, ...smHotL()]), loadBt(), loadQ15()]); go(); await loadDq(smHotL().filter(smHot)); } else await loadGl(p); go(); } finally { S.smpAt = Date.now(); S.smpBusy = 0; }
 }
 function smMine() {
   if (!S.at) return `<p class="ad-small">${S.atK ? "正在读你的账户…" : "在首页输一次账户口令，这里会自动拿你手动开的单去对。"}</p>`;
@@ -4659,7 +4705,7 @@ function smNew() {
 function smPage() {
   if (!S.smpBusy && Date.now() - (S.smpAt || 0) > 55e3) setTimeout(loadSmp, 0);
   const at = S.mv ? `${cpAgo(S.mvAt)}更新` : S.mvErr ? "没读到" : "正在读取…";
-  return `${headerHTML("聪明钱")}${banners()}${smHero()}
+  return `${headerHTML("聪明钱")}${banners()}${fbNow() ? smFbBox() + smHero() : smHero() + smFbBox()}
     ${adSection("你手动开的单", at)}<section class="ad-panel">${smMine()}</section>
     ${adSection("今天别追的币", "24 小时涨跌 8% 以上，成交额 1,000 万U 以上")}<section class="ad-panel">${smTop()}</section>
     <div class="sm-nw2">${smNew()}</div><details class="sm-fd sm-k" data-k="sm-good"><summary>新挑的 ${SM_GOOD.length} 个带单员<span class="ad-small">12-27 逐笔重算，只提醒、不自动跟</span></summary><p>币安公开的合约带单员有 9,803 个。先看跟单的人有没有真赚到钱，扫了 1,138 个，留下 160 个；再把其中 69 个人最近两个月的每一单重算一遍。<b>下面几条都过，才留下：</b></p><ul class="sm-u"><li>晚 2 分半跟、扣掉手续费还赚，前后两半都赚</li><li>带 5% 止损还赚</li><li>按他下的仓位大小算也赚，不是小单赢、大单亏</li><li>有亏着走的记录，没有反复关号重开，开号满两周</li></ul><p><b>留下 4 个，加上上一轮挑的先及格，一共 5 个。都只提醒，不自动跟。</b>逐笔记录最多只能查到最近两个月，所以里面多半有一两个只是运气好。</p>${SM_GOOD.map(smMan).join("")}<details class="dk" data-k="sm-no"><summary>为什么没选这些人<span class="ad-small">成绩更好看，但跟了容易亏</span></summary><table class="sm-t"><tbody>
