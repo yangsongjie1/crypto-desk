@@ -276,12 +276,19 @@
   "BCH|swing|1798689600000|平空",
   "LTC|qx|1798718400000|开多",
   "BCH|swing|1798704000000|开空",
-  "BCH|swing|1798704000000|skip"
+  "BCH|swing|1798704000000|skip",
+  "BTC|swing|1798718400000|开空",
+  "BTC|swing|1798718400000|skip",
+  "ADA|swing|1798718400000|开空",
+  "ADA|swing|1798718400000|skip",
+  "LTC|swing|1798718400000|开空",
+  "LTC|swing|1798718400000|skip",
+  "WLD|qxe|1798732800000|平多"
  ],
  "swing": {
   "BTC": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "ETH": {
    "dir": -1,
@@ -305,7 +312,7 @@
   },
   "ADA": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "AVAX": {
    "dir": -1,
@@ -317,7 +324,7 @@
   },
   "LTC": {
    "dir": -1,
-   "action": "观望"
+   "action": "开空"
   },
   "DOT": {
    "dir": -1,
@@ -329,7 +336,7 @@
   },
   "BCH": {
    "dir": -1,
-   "action": "开空"
+   "action": "持空中"
   }
  },
  "v3": 1,
